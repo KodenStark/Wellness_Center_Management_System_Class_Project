@@ -1,0 +1,143 @@
+﻿@page "/ClientRegistration"
+
+<PageTitle>Create your account</PageTitle>
+
+<section class="register-header">
+    <h1>Create your account</h1>
+    <p>Sign up to book classes and services at your wellness center.</p>
+</section>
+
+<div class="register-wrapper">
+    @* TODO: wire up submission (create the client's UserAccount with Role = Client, then the Client row linked by AccountId and BusinessId; set SmsConsentAtUtc to the current UTC time if they agreed to texts). *@
+    <form class="register-form" method="post">
+
+        @* ---------- Personal details (Models/Client.cs) ---------- *@
+        <section class="register-card">
+            <div class="card-title">
+                <span class="step-number">1</span>
+                <div>
+                    <h2>Your details</h2>
+                    <p>Tell us who you are so your provider can get you booked.</p>
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-field">
+                    <label for="firstName">First name</label>
+                    <input id="firstName" name="FirstName" type="text" maxlength="100" autocomplete="given-name" required />
+                </div>
+                <div class="form-field">
+                    <label for="lastName">Last name</label>
+                    <input id="lastName" name="LastName" type="text" maxlength="100" autocomplete="family-name" required />
+                </div>
+            </div>
+
+            <div class="form-field">
+                <label for="dateOfBirth">Date of birth</label>
+                <input id="dateOfBirth" name="DateOfBirth" type="date" max="@today" autocomplete="bday" required />
+                <span class="hint">Some services have age requirements.</span>
+            </div>
+
+            <div class="info-note">
+                <strong>Under 18?</strong>
+                A parent or guardian will need to link their account to yours before you can book.
+            </div>
+        </section>
+
+        @* ---------- Contact + preferences (Models/Client.cs) ---------- *@
+        <section class="register-card">
+            <div class="card-title">
+                <span class="step-number">2</span>
+                <div>
+                    <h2>Contact preferences</h2>
+                    <p>How we'll reach you about your bookings.</p>
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-field">
+                    <label for="email">Email</label>
+                    <input id="email" name="Email" type="email" maxlength="256" placeholder="you@example.com" autocomplete="email" required />
+                </div>
+                <div class="form-field">
+                    <label for="phone">Phone <span class="optional">(optional)</span></label>
+                    <input id="phone" name="Phone" type="tel" maxlength="20" placeholder="(555) 555-0123" autocomplete="tel" />
+                </div>
+            </div>
+
+            <div class="option-list">
+                <label class="option-tile">
+                    <input type="checkbox" name="SmsConsent" value="true" />
+                    <span class="option-text">
+                        <span class="option-title">Text me appointment reminders</span>
+                        <span class="option-desc">
+                            Get booking confirmations and reminders by SMS. Message and data rates may apply. Reply STOP at any time to opt out.
+                        </span>
+                    </span>
+                </label>
+
+                <label class="option-tile">
+                    <input type="checkbox" name="MarketingOptIn" value="true" />
+                    <span class="option-text">
+                        <span class="option-title">Send me news and special offers</span>
+                        <span class="option-desc">
+                            Occasional emails about new classes, events and promotions. You can unsubscribe at any time.
+                        </span>
+                    </span>
+                </label>
+            </div>
+        </section>
+
+        @* ---------- Sign-in (Models/UserAccount.cs) ---------- *@
+        <section class="register-card">
+            <div class="card-title">
+                <span class="step-number">3</span>
+                <div>
+                    <h2>Create a password</h2>
+                    <p>You'll sign in with your email and this password.</p>
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-field">
+                    <label for="password">Password</label>
+                    <input id="password" name="Password" type="password" autocomplete="new-password" minlength="8" required />
+                </div>
+                <div class="form-field">
+                    <label for="confirmPassword">Confirm password</label>
+                    <input id="confirmPassword" name="ConfirmPassword" type="password" autocomplete="new-password" minlength="8" required />
+                </div>
+            </div>
+            <span class="hint block">At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol.</span>
+        </section>
+
+        @* ---------- Agreement + submit ---------- *@
+        <section class="register-card">
+            <div class="check-field">
+                <input id="agreeTerms" name="AgreeTerms" type="checkbox" required />
+                <label for="agreeTerms">I agree to the WMS Terms of Service and Privacy Policy</label>
+            </div>
+
+            <button type="submit" class="btn-register">Create account</button>
+
+            <p class="signin-note">Already have an account? <a href="/login">Sign in</a></p>
+        </section>
+    </form>
+
+    <a class="back-link" href="/">&larr; Back to services</a>
+</div>
+
+@code {
+    // Placeholder data for layout only. TODO: replace with a query against AppDbContext.Businesses (SubscriptionActive only).
+    private record BusinessOption(Guid Id, string DisplayName);
+
+    private readonly List<BusinessOption> businesses = new()
+    {
+        new(Guid.NewGuid(), "Sunrise Wellness"),
+        new(Guid.NewGuid(), "Healing Hands Spa"),
+        new(Guid.NewGuid(), "Peak Fitness")
+    };
+
+    // Format required by <input type="date" max="...">; stops future birth dates.
+    private readonly string today = DateTime.Today.ToString("yyyy-MM-dd");
+}

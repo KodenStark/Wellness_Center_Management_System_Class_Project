@@ -1,0 +1,107 @@
+.login-wrapper {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 3rem 1rem;
+}
+
+.login-card {
+    width: 100%;
+    max-width: 420px;
+    overflow: hidden;
+    background-color: var(--wc-white);
+    border: 1px solid var(--wc-red-100);
+    border-radius: var(--wc-radius);
+    box-shadow: var(--wc-shadow);
+}
+
+.login-header {
+    padding: 1.75rem 2rem;
+    background: linear-gradient(135deg, var(--wc-red-900) 0%, var(--wc-red-700) 100%);
+    color: var(--wc-white);
+}
+
+    .login-header h1 {
+        margin: 0 0 0.25rem;
+        font-size: 1.75rem;
+        font-weight: 700;
+    }
+
+    .login-header p {
+        margin: 0;
+        color: var(--wc-red-100);
+    }
+
+.login-body {
+    padding: 1.75rem 2rem 2rem;
+}
+
+.login-alert {
+    margin-bottom: 1.25rem;
+    padding: 0.75rem 1rem;
+    border-left: 4px solid var(--wc-red-700);
+    border-radius: 6px;
+    background-color: var(--wc-red-50);
+    color: var(--wc-red-900);
+    font-size: 0.95rem;
+}
+
+.form-field {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 1.1rem;
+}
+
+    .form-field label {
+        margin-bottom: 0.35rem;
+        font-weight: 600;
+        color: var(--wc-ink);
+    }
+
+    .form-field input {
+        padding: 0.6rem 0.8rem;
+        border: 1px solid #d9c4c4;
+        border-radius: var(--wc-radius);
+        font-size: 1rem;
+        color: var(--wc-ink);
+    }
+
+        .form-field input:focus {
+            outline: none;
+            border-color: var(--wc-red-700);
+            box-shadow: 0 0 0 3px var(--wc-red-100);
+        }
+
+.btn-signin {
+    width: 100%;
+    margin-top: 0.5rem;
+    padding: 0.7rem;
+    border: none;
+    border-radius: var(--wc-radius);
+    background-color: var(--wc-red-700);
+    color: var(--wc-white);
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+    .btn-signin:hover {
+        background-color: var(--wc-red-600);
+    }
+
+    .btn-signin:focus-visible {
+        outline: 2px solid var(--wc-red-900);
+        outline-offset: 2px;
+    }
+
+.back-link {
+    display: inline-block;
+    margin-top: 1.25rem;
+    font-size: 0.9rem;
+    color: var(--wc-red-700);
+    text-decoration: none;
+}
+
+    .back-link:hover {
+        text-decoration: underline;
+    }

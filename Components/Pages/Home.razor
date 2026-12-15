@@ -1,7 +1,31 @@
 ﻿@page "/"
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Wellness Center</PageTitle>
 
-<h1>Hello, world!</h1>
+<section class="landing-header">
+    <h1>Find a class or service</h1>
+    <p>Browse services from wellness centers near you.</p>
+</section>
 
-Welcome to your new app.
+<section class="service-list">
+    @foreach (var s in services)
+    {
+        <ServiceCard ServiceId="s.Id"
+                     ServiceName="@s.Name"
+                     CompanyName="@s.Company"
+                     ProviderName="@s.Provider"
+                     Description="@s.Description" />
+    }
+</section>
+
+@code {
+    // Placeholder data for layout only. TODO: replace with a query against AppDbContext.Services.
+    private record ServiceListing(Guid Id, string Name, string Company, string Provider, string Description);
+
+    private readonly List<ServiceListing> services = new()
+    {
+        new(Guid.NewGuid(), "Morning Yoga", "Sunrise Wellness", "Jane Doe", "A gentle 60-minute flow to start the day."),
+        new(Guid.NewGuid(), "Deep Tissue Massage", "Healing Hands Spa", "John Smith", "Targeted massage for muscle tension and recovery."),
+        new(Guid.NewGuid(), "HIIT Bootcamp", "Peak Fitness", "Alex Lee", "High-intensity interval training for all levels.")
+    };
+}
