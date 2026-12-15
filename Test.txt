@@ -1,6 +1,0 @@
-This is a test to see how to commit changes to the main repo without
-affecting the main branch. Put your name if in this txt file here if you can see
-this message.
-
-NAME:
-Koden S

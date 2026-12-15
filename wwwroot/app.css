@@ -1,19 +1,35 @@
+/* ---- Red color palette (shared across the app) ---- */
+:root {
+    --wc-red-900: #7f1d1d;
+    --wc-red-700: #b91c1c;
+    --wc-red-600: #dc2626;
+    --wc-red-100: #fee2e2;
+    --wc-red-50: #fef2f2;
+    --wc-ink: #1f1f1f;
+    --wc-muted: #6b5757;
+    --wc-white: #ffffff;
+    --wc-radius: 10px;
+    --wc-shadow: 0 2px 8px rgba(127, 29, 29, 0.12);
+}
+
 html, body {
     font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    background-color: var(--wc-red-50);
+    color: var(--wc-ink);
 }
 
 a, .btn-link {
-    color: #006bb7;
+    color: var(--wc-red-700);
 }
 
 .btn-primary {
-    color: #fff;
-    background-color: #1b6ec2;
-    border-color: #1861ac;
+    color: var(--wc-white);
+    background-color: var(--wc-red-700);
+    border-color: var(--wc-red-900);
 }
 
 .btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem var(--wc-red-600);
 }
 
 .content {
