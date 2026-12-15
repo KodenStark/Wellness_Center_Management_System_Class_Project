@@ -1,0 +1,331 @@
+@*
+    Popup calendar that shows which dates and times are open for a service.
+
+    Usage:
+        <AvailabilityCalendar @bind-IsOpen="showCalendar"
+                              ServiceId="serviceId"
+                              ServiceName="Deep Tissue Massage"
+                              DurationMinutes="60"
+                              InitialSelection="selectedStart"
+                              OnSlotConfirmed="slot => selectedStart = slot" />
+
+    The parent page must use an interactive render mode (e.g. @rendermode InteractiveServer).
+    Availability currently comes from placeholder data. See LoadMonthAsync / LoadDaySlotsAsync.
+*@
+
+@if (IsOpen)
+{
+    <div class="cal-backdrop" @onclick="CloseAsync"></div>
+
+    <div class="cal-modal" role="dialog" aria-modal="true" aria-labelledby="cal-title">
+        <header class="cal-header">
+            <div>
+                <h2 id="cal-title">Choose a date and time</h2>
+                <p>@ServiceName &middot; @DurationMinutes minutes</p>
+            </div>
+            <button type="button" class="cal-close" aria-label="Close" @onclick="CloseAsync">&times;</button>
+        </header>
+
+        <div class="cal-body">
+            @* ---------- Month grid ---------- *@
+            <section class="cal-month">
+                <div class="cal-month-nav">
+                    <button type="button" class="cal-nav-btn" aria-label="Previous month"
+                            disabled="@(!CanGoBack)" @onclick="() => ChangeMonthAsync(-1)">&lsaquo;</button>
+                    <span class="cal-month-label">@visibleMonth.ToString("MMMM yyyy")</span>
+                    <button type="button" class="cal-nav-btn" aria-label="Next month"
+                            disabled="@(!CanGoForward)" @onclick="() => ChangeMonthAsync(1)">&rsaquo;</button>
+                </div>
+
+                <div class="cal-grid cal-weekdays">
+                    @foreach (var name in weekdayNames)
+                    {
+                        <span>@name</span>
+                    }
+                </div>
+
+                <div class="cal-grid">
+                    @foreach (var day in GetMonthCells())
+                    {
+                        if (day is null)
+                        {
+                            <span class="cal-day empty"></span>
+                        }
+                        else
+                        {
+                            var date = day.Value;
+                            var status = monthStatus.TryGetValue(date, out var s) ? s : DayStatus.Closed;
+                            var selectable = status is DayStatus.Available or DayStatus.Limited;
+
+                            <button type="button"
+                                    class="cal-day @StatusClass(status) @(date == selectedDate ? "selected" : "") @(date == today ? "today" : "")"
+                                    disabled="@(!selectable)"
+                                    title="@StatusLabel(status)"
+                                    aria-label="@($"{date:dddd, MMMM d}: {StatusLabel(status)}")"
+                                    @onclick="() => SelectDateAsync(date)">
+                                <span class="cal-day-num">@date.Day</span>
+                                <span class="cal-dot"></span>
+                            </button>
+                        }
+                    }
+                </div>
+
+                <ul class="cal-legend">
+                    <li><span class="cal-dot available"></span>Available</li>
+                    <li><span class="cal-dot limited"></span>Few spots left</li>
+                    <li><span class="cal-dot full"></span>Fully booked</li>
+                    <li><span class="cal-dot closed"></span>Closed</li>
+                </ul>
+            </section>
+
+            @* ---------- Time slots for the selected day ---------- *@
+            <section class="cal-slots">
+                @if (selectedDate is null)
+                {
+                    <p class="cal-empty">Select a date to see available times.</p>
+                }
+                else
+                {
+                    <h3>@selectedDate.Value.ToString("dddd, MMMM d")</h3>
+
+                    @if (loadingSlots)
+                    {
+                        <p class="cal-empty">Loading times&hellip;</p>
+                    }
+                    else if (daySlots.Count == 0)
+                    {
+                        <p class="cal-empty">No times are offered on this day.</p>
+                    }
+                    else
+                    {
+                        <div class="cal-slot-list">
+                            @foreach (var slot in daySlots)
+                            {
+                                <button type="button"
+                                        class="cal-slot @(slot.IsFull ? "full" : "") @(slot.Start == selectedSlot ? "selected" : "")"
+                                        disabled="@slot.IsFull"
+                                        @onclick="() => selectedSlot = slot.Start">
+                                    <span class="cal-slot-time">@slot.Start.ToString("h:mm tt")</span>
+                                    <span class="cal-slot-status">@SlotLabel(slot)</span>
+                                </button>
+                            }
+                        </div>
+                    }
+                }
+            </section>
+        </div>
+
+        <footer class="cal-footer">
+            <span class="cal-selection">
+                @if (selectedSlot is not null)
+                {
+                    <text>@selectedSlot.Value.ToString("ddd, MMM d") at @selectedSlot.Value.ToString("h:mm tt") &ndash; @selectedSlot.Value.AddMinutes(DurationMinutes).ToString("h:mm tt")</text>
+                }
+                else
+                {
+                    <text>No time selected</text>
+                }
+            </span>
+            <div class="cal-actions">
+                <button type="button" class="cal-btn-secondary" @onclick="CloseAsync">Cancel</button>
+                <button type="button" class="cal-btn-primary" disabled="@(selectedSlot is null)" @onclick="ConfirmAsync">Confirm time</button>
+            </div>
+        </footer>
+    </div>
+}
+
+@code {
+    // ---------- Parameters ----------
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+
+    /// <summary>The service to check availability for. Used by the database lookup.</summary>
+    [Parameter] public Guid? ServiceId { get; set; }
+    [Parameter] public string ServiceName { get; set; } = string.Empty;
+    [Parameter] public int DurationMinutes { get; set; } = 60;
+
+    /// <summary>Date/time to highlight when the popup opens (e.g. the booking's current time).</summary>
+    [Parameter] public DateTime? InitialSelection { get; set; }
+
+    /// <summary>How many months ahead clients may book.</summary>
+    [Parameter] public int MaxMonthsAhead { get; set; } = 3;
+
+    /// <summary>Raised with the chosen start time when the user clicks "Confirm time".</summary>
+    [Parameter] public EventCallback<DateTime> OnSlotConfirmed { get; set; }
+
+    // ---------- Types ----------
+    public enum DayStatus { Available, Limited, Full, Closed, Past }
+
+    public record TimeSlot(DateTime Start, int Capacity, int Booked)
+    {
+        public int Remaining => Math.Max(0, Capacity - Booked);
+        public bool IsFull => Remaining == 0;
+    }
+
+    // ---------- State ----------
+    private static readonly string[] weekdayNames = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+    private const int LimitedThreshold = 2; // a day with this many open slots or fewer shows as "few spots left"
+
+    private DateOnly today;
+    private DateOnly visibleMonth;   // always the 1st of the month being shown
+    private DateOnly? selectedDate;
+    private DateTime? selectedSlot;
+    private Dictionary<DateOnly, DayStatus> monthStatus = new();
+    private List<TimeSlot> daySlots = new();
+    private bool loadingSlots;
+    private bool wasOpen;
+
+    private bool CanGoBack => visibleMonth > new DateOnly(today.Year, today.Month, 1);
+    private bool CanGoForward => visibleMonth < new DateOnly(today.Year, today.Month, 1).AddMonths(MaxMonthsAhead);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Reset and load fresh data each time the popup is opened.
+        if (IsOpen && !wasOpen)
+        {
+            today = DateOnly.FromDateTime(DateTime.Now);
+            selectedSlot = null;
+            selectedDate = null;
+            daySlots = new();
+
+            var start = InitialSelection is { } init && DateOnly.FromDateTime(init) >= today
+                ? DateOnly.FromDateTime(init)
+                : today;
+            visibleMonth = new DateOnly(start.Year, start.Month, 1);
+            monthStatus = await LoadMonthAsync(visibleMonth);
+
+            if (InitialSelection is { } initial && monthStatus.GetValueOrDefault(start) is DayStatus.Available or DayStatus.Limited)
+            {
+                await SelectDateAsync(start);
+                if (daySlots.Any(s => s.Start == initial && !s.IsFull))
+                {
+                    selectedSlot = initial;
+                }
+            }
+        }
+
+        wasOpen = IsOpen;
+    }
+
+    // ---------- UI actions ----------
+    private async Task ChangeMonthAsync(int delta)
+    {
+        visibleMonth = visibleMonth.AddMonths(delta);
+        monthStatus = await LoadMonthAsync(visibleMonth);
+    }
+
+    private async Task SelectDateAsync(DateOnly date)
+    {
+        selectedDate = date;
+        selectedSlot = null;
+        loadingSlots = true;
+        daySlots = await LoadDaySlotsAsync(date);
+        loadingSlots = false;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (selectedSlot is null) return;
+        await OnSlotConfirmed.InvokeAsync(selectedSlot.Value);
+        await CloseAsync();
+    }
+
+    private Task CloseAsync() => IsOpenChanged.InvokeAsync(false);
+
+    // ---------- Data loading ----------
+    // TODO: replace both methods with database queries for ServiceId:
+    //   - find the service's schedule/hours (and the provider's) for the day,
+    //   - count existing Bookings that overlap each slot (excluding Cancelled),
+    //   - compare against capacity (1 for appointments, class size for ClassSessions).
+    // Keep LoadMonthAsync to a single query for the whole month rather than one per day.
+
+    private async Task<Dictionary<DateOnly, DayStatus>> LoadMonthAsync(DateOnly month)
+    {
+        var result = new Dictionary<DateOnly, DayStatus>();
+        var daysInMonth = DateTime.DaysInMonth(month.Year, month.Month);
+
+        for (var d = 1; d <= daysInMonth; d++)
+        {
+            var date = new DateOnly(month.Year, month.Month, d);
+            if (date < today)
+            {
+                result[date] = DayStatus.Past;
+                continue;
+            }
+
+            var slots = await LoadDaySlotsAsync(date);
+            var open = slots.Count(s => !s.IsFull);
+
+            result[date] = slots.Count == 0 ? DayStatus.Closed
+                         : open == 0 ? DayStatus.Full
+                         : open <= LimitedThreshold ? DayStatus.Limited
+                         : DayStatus.Available;
+        }
+
+        return result;
+    }
+
+    private Task<List<TimeSlot>> LoadDaySlotsAsync(DateOnly date)
+    {
+        // Placeholder data: open 9am–5pm, closed Sundays, one client per slot,
+        // with a predictable mix of booked/full slots so every state shows up.
+        var slots = new List<TimeSlot>();
+        if (date.DayOfWeek == DayOfWeek.Sunday)
+        {
+            return Task.FromResult(slots);
+        }
+
+        var open = date.ToDateTime(new TimeOnly(9, 0));
+        var close = date.ToDateTime(new TimeOnly(17, 0));
+        var now = DateTime.Now;
+
+        for (var start = open; start.AddMinutes(DurationMinutes) <= close; start = start.AddMinutes(60))
+        {
+            if (start <= now) continue; // can't book a time that has already passed
+
+            var booked = date.DayNumber % 7 == 3            // roughly one fully booked day a week
+                ? 1
+                : date.DayNumber % 7 == 5                     // and one nearly full day
+                    ? (start.Hour < 15 ? 1 : 0)
+                    : (date.DayNumber + start.Hour) % 3 == 0 ? 1 : 0;
+
+            slots.Add(new TimeSlot(start, Capacity: 1, Booked: booked));
+        }
+
+        return Task.FromResult(slots);
+    }
+
+    // ---------- Helpers ----------
+    private IEnumerable<DateOnly?> GetMonthCells()
+    {
+        var leadingBlanks = (int)visibleMonth.DayOfWeek;
+        var daysInMonth = DateTime.DaysInMonth(visibleMonth.Year, visibleMonth.Month);
+        var total = (int)Math.Ceiling((leadingBlanks + daysInMonth) / 7.0) * 7;
+
+        for (var i = 0; i < total; i++)
+        {
+            var dayNumber = i - leadingBlanks + 1;
+            yield return dayNumber >= 1 && dayNumber <= daysInMonth
+                ? visibleMonth.AddDays(dayNumber - 1)
+                : null;
+        }
+    }
+
+    private static string StatusClass(DayStatus status) => status.ToString().ToLowerInvariant();
+
+    private static string StatusLabel(DayStatus status) => status switch
+    {
+        DayStatus.Available => "Available",
+        DayStatus.Limited => "Few spots left",
+        DayStatus.Full => "Fully booked",
+        DayStatus.Closed => "Closed",
+        _ => "Unavailable"
+    };
+
+    private static string SlotLabel(TimeSlot slot) => slot switch
+    {
+        { IsFull: true } => "Full",
+        { Capacity: > 1 } => $"{slot.Remaining} of {slot.Capacity} spots left",
+        _ => "Available"
+    };
+}

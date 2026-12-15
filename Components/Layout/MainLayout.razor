@@ -1,11 +1,5 @@
 ﻿@inherits LayoutComponentBase
-@using Microsoft.AspNetCore.Components.Authorization
-@using Microsoft.AspNetCore.Identity
-@using Wellness_Center_Management_System_Class_Project.Data
-@using Wellness_Center_Management_System_Class_Project.Models
-@inject TenantContext Tenant
-@inject AuthenticationStateProvider AuthProvider
-@inject UserManager<UserAccount> Users
+@* The current business (TenantContext) is set by Auth/TenantResolution.cs, not here. *@
 
 <div class="page">
     <main>
@@ -22,12 +16,3 @@
     <a href="." class="reload">Reload</a>
     <span class="dismiss">🗙</span>
 </div>
-
-@code {
-    protected override async Task OnInitializedAsync()
-    {
-        var state = await AuthProvider.GetAuthenticationStateAsync();
-        var user = await Users.GetUserAsync(state.User);
-        Tenant.BusinessId = user?.BusinessID;
-    }
-}

@@ -27,6 +27,11 @@ namespace Wellness_Center_Management_System_Class_Project.Data
             [typeof(Resource)] = nameof(Resource.BusinessId),
             [typeof(ClassSession)] = nameof(ClassSession.BusinessId),
             [typeof(Booking)] = nameof(Booking.BusinessId),
+            [typeof(StaffAvailability)] = nameof(StaffAvailability.BusinessId),
+            [typeof(StaffTimeOff)] = nameof(StaffTimeOff.BusinessId),
+            [typeof(ServiceResourceRequirement)] = nameof(ServiceResourceRequirement.BusinessId),
+            [typeof(CancellationPolicy)] = nameof(CancellationPolicy.BusinessId),
+            [typeof(Payment)] = nameof(Payment.BusinessId),
         };
 
         public DbSet<Business> Businesses => Set<Business>();
@@ -38,6 +43,11 @@ namespace Wellness_Center_Management_System_Class_Project.Data
         public DbSet<ClassSession> ClassSessions => Set<ClassSession>();
         public DbSet<Booking> Bookings => Set<Booking>();
         public DbSet<AuditLogEntry> AuditLogEntries => Set<AuditLogEntry>();
+        public DbSet<StaffAvailability> StaffAvailabilities => Set<StaffAvailability>();
+        public DbSet<StaffTimeOff> StaffTimeOffs => Set<StaffTimeOff>();
+        public DbSet<ServiceResourceRequirement> ServiceResourceRequirements => Set<ServiceResourceRequirement>();
+        public DbSet<CancellationPolicy> CancellationPolicies => Set<CancellationPolicy>();
+        public DbSet<Payment> Payments => Set<Payment>();
 
         protected override void OnModelCreating(ModelBuilder builder)
         {
@@ -57,6 +67,24 @@ namespace Wellness_Center_Management_System_Class_Project.Data
             builder.Entity<ClassSession>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
             builder.Entity<Booking>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
             builder.Entity<AuditLogEntry>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
+            builder.Entity<StaffAvailability>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
+            builder.Entity<StaffTimeOff>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
+            builder.Entity<ServiceResourceRequirement>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
+            builder.Entity<CancellationPolicy>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
+            builder.Entity<Payment>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
+
+            // One cancellation policy per business.
+            builder.Entity<CancellationPolicy>().HasIndex(e => e.BusinessId).IsUnique();
+
+            // A resource is listed at most once per service.
+            builder.Entity<ServiceResourceRequirement>().HasIndex(e => new { e.ServiceId, e.ResourceId }).IsUnique();
+
+            // Lookups used by the availability check.
+            builder.Entity<StaffAvailability>().HasIndex(e => new { e.StaffId, e.DayOfWeek });
+            builder.Entity<StaffTimeOff>().HasIndex(e => new { e.StaffId, e.StartUtc });
+
+            // A retried charge must reuse its key, so no key may appear twice (Section 3.1.6).
+            builder.Entity<Payment>().HasIndex(e => e.IdempotencyKey).IsUnique();
         }
 
         // Write checks (DB-01, DC-08). Records can only be saved under the current business.

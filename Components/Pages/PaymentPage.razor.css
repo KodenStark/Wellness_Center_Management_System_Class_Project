@@ -98,6 +98,27 @@
     color: var(--wc-muted);
 }
 
+.btn-change-time {
+    margin-top: 1.25rem;
+    padding: 0.55rem 1.1rem;
+    border: 1px solid var(--wc-red-700);
+    border-radius: var(--wc-radius);
+    background-color: var(--wc-white);
+    color: var(--wc-red-700);
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+    .btn-change-time:hover {
+        background-color: var(--wc-red-50);
+    }
+
+    .btn-change-time:focus-visible {
+        outline: 2px solid var(--wc-red-900);
+        outline-offset: 2px;
+    }
+
 .policy-note {
     margin-top: 1.5rem;
     padding: 0.75rem 1rem;

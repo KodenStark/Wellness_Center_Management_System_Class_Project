@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
+using Wellness_Center_Management_System_Class_Project.Auth;
 using Wellness_Center_Management_System_Class_Project.Components;
 using Wellness_Center_Management_System_Class_Project.Data;
 using Wellness_Center_Management_System_Class_Project.Models;
+using Wellness_Center_Management_System_Class_Project.Services;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -10,7 +12,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-builder.Services.AddScoped<TenantContext>();
+// Sets TenantContext.BusinessId from the signed-in user, for both HTTP requests and interactive circuits.
+builder.Services.AddTenantResolution();
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(
@@ -23,10 +26,14 @@ builder.Services.AddIdentity<UserAccount, IdentityRole<Guid>>(options =>
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
 })
 .AddEntityFrameworkStores<AppDbContext>()
-.AddDefaultTokenProviders();
+.AddDefaultTokenProviders()
+.AddClaimsPrincipalFactory<WmsClaimsPrincipalFactory>(); // adds business ID and role claims at sign-in
 
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
+
+// Business logic services. Pages call these rather than querying AppDbContext directly.
+builder.Services.AddScoped<PublicListingService>();
 
 var app = builder.Build();
 
@@ -39,6 +46,7 @@ app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages:
 app.UseHttpsRedirection();
 
 app.UseAuthentication();
+app.UseTenantResolution();
 app.UseAuthorization();
 app.UseAntiforgery();
 

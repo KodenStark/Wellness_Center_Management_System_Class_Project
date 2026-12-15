@@ -1,5 +1,6 @@
 ﻿@page "/payment"
 @page "/payment/{BookingId:guid}"
+@rendermode InteractiveServer
 
 <PageTitle>Payment</PageTitle>
 
@@ -35,11 +36,11 @@
             </div>
             <div class="booking-item">
                 <span class="booking-label">Date</span>
-                <span class="booking-value">@booking.Start.ToString("dddd, MMMM d, yyyy")</span>
+                <span class="booking-value">@selectedStart.ToString("dddd, MMMM d, yyyy")</span>
             </div>
             <div class="booking-item">
                 <span class="booking-label">Time</span>
-                <span class="booking-value">@booking.Start.ToString("h:mm tt") &ndash; @booking.Start.AddMinutes(booking.DurationMinutes).ToString("h:mm tt")</span>
+                <span class="booking-value">@selectedStart.ToString("h:mm tt") &ndash; @selectedStart.AddMinutes(booking.DurationMinutes).ToString("h:mm tt")</span>
                 <span class="booking-subvalue">@booking.DurationMinutes minutes</span>
             </div>
             <div class="booking-item">
@@ -51,6 +52,17 @@
                 <span class="booking-value">@booking.Channel</span>
             </div>
         </div>
+
+        <button type="button" class="btn-change-time" @onclick="() => showCalendar = true">
+            &#128197; Change date &amp; time
+        </button>
+
+        <AvailabilityCalendar @bind-IsOpen="showCalendar"
+                              ServiceId="BookingServiceId"
+                              ServiceName="@booking.ServiceName"
+                              DurationMinutes="booking.DurationMinutes"
+                              InitialSelection="selectedStart"
+                              OnSlotConfirmed="slot => selectedStart = slot" />
 
         <div class="policy-note">
             <strong>Cancellation policy:</strong>
@@ -199,7 +211,7 @@
         BusinessName: "Healing Hands Spa",
         LocationName: "Downtown Studio",
         LocationAddress: "450 Lake St, Chicago, IL 60601",
-        Start: new DateTime(2026, 12, 20, 14, 0, 0),
+        Start: new DateTime(2026, 12, 21, 14, 0, 0),
         DurationMinutes: 60,
         Status: "Confirmed",
         Channel: "Online",
@@ -208,6 +220,13 @@
         TaxCents: 0,
         CancellationWindowHours: 24,
         NoShowFeeCents: 4000);
+
+    // Calendar popup state. TODO: set BookingServiceId from the loaded booking's ServiceId.
+    private Guid? BookingServiceId => null;
+    private bool showCalendar;
+    private DateTime selectedStart;
+
+    protected override void OnInitialized() => selectedStart = booking.Start;
 
     private static string FormatCents(long? cents) => ((cents ?? 0) / 100m).ToString("C");
 }

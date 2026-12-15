@@ -7,5 +7,8 @@
         public enum ResourceType { Room, Equipment }
         public enum BookingStatus { Confirmed, CheckedIn, Completed, Cancelled, NoShow }
         public enum BookingChannel { Online, InPerson }
+        public enum PaymentMethod { Card, DigitalWallet, Cash }
+        public enum PaymentStatus { Pending, Paid, Declined, Failed, Refunded, Disputed }
+        public enum PaymentPurpose { Deposit, ServicePayment, NoShowFee, Membership, Retail, Other }
     }
 }

@@ -14,5 +14,7 @@ namespace Wellness_Center_Management_System_Class_Project.Models
         public DateOnly? InactiveSince { get; set; }
         public List<Location> Locations { get; set; } = new();  
         public List<Service> Services { get; set; } = new();
+        public List<StaffAvailability> Availability { get; set; } = new();
+        public List<StaffTimeOff> TimeOff { get; set; } = new();
     }
 }
