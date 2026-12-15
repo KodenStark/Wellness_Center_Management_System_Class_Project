@@ -3,26 +3,39 @@
 
 <PageTitle>Sign in</PageTitle>
 
-<h3>Sign in</h3>
+<div class="login-wrapper">
+    <div class="login-card">
+        <div class="login-header">
+            <h1>Welcome back</h1>
+            <p>Sign in to manage your bookings.</p>
+        </div>
 
-@if (Error == "locked")
-{
-    <p class="text-danger">This account is locked after too many failed attempts. Try again in 15 minutes.</p>
-}
-else if (Error == "invalid")
-{
-    <p class="text-danger">Email or password is incorrect.</p>
-}
+        <div class="login-body">
+            @if (Error == "locked")
+            {
+                <div class="login-alert" role="alert">This account is locked after too many failed attempts. Try again in 15 minutes.</div>
+            }
+            else if (Error == "invalid")
+            {
+                <div class="login-alert" role="alert">Email or password is incorrect.</div>
+            }
 
-<form method="post" action="/account/login">
-    <div>
-        <label>Email <input type="email" name="email" required /></label>
+            <form method="post" action="/account/login">
+                <div class="form-field">
+                    <label for="email">Email</label>
+                    <input id="email" type="email" name="email" placeholder="you@example.com" autocomplete="username" required />
+                </div>
+                <div class="form-field">
+                    <label for="password">Password</label>
+                    <input id="password" type="password" name="password" placeholder="Your password" autocomplete="current-password" required />
+                </div>
+                <button type="submit" class="btn-signin">Sign in</button>
+            </form>
+
+            <a class="back-link" href="/">&larr; Back to services</a>
+        </div>
     </div>
-    <div>
-        <label>Password <input type="password" name="password" required /></label>
-    </div>
-    <button type="submit">Sign in</button>
-</form>
+</div>
 
 @code {
     [SupplyParameterFromQuery] public string? Error { get; set; }
