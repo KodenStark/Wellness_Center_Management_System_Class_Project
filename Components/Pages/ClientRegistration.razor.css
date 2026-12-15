@@ -1,0 +1,274 @@
+/* ---- Header banner ---- */
+.register-header {
+    margin: 0.5rem 0 2rem;
+    padding: 2rem;
+    border-radius: var(--wc-radius);
+    background: linear-gradient(135deg, var(--wc-red-900) 0%, var(--wc-red-700) 100%);
+    color: var(--wc-white);
+    box-shadow: var(--wc-shadow);
+}
+
+    .register-header h1 {
+        margin: 0 0 0.4rem;
+        font-size: 2rem;
+        font-weight: 700;
+    }
+
+    .register-header p {
+        margin: 0;
+        color: var(--wc-red-100);
+    }
+
+/* ---- Layout ---- */
+.register-wrapper {
+    max-width: 720px;
+    margin: 0 auto;
+    padding-bottom: 2.5rem;
+}
+
+.register-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.register-card {
+    padding: 1.75rem 2rem 2rem;
+    background-color: var(--wc-white);
+    border: 1px solid var(--wc-red-100);
+    border-radius: var(--wc-radius);
+    box-shadow: var(--wc-shadow);
+}
+
+.card-title {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.9rem;
+    margin-bottom: 1.25rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 2px solid var(--wc-red-100);
+}
+
+    .card-title h2 {
+        margin: 0 0 0.15rem;
+        font-size: 1.35rem;
+        font-weight: 700;
+        color: var(--wc-red-900);
+    }
+
+    .card-title p {
+        margin: 0;
+        font-size: 0.95rem;
+        color: var(--wc-muted);
+    }
+
+.step-number {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.1rem;
+    height: 2.1rem;
+    border-radius: 50%;
+    background-color: var(--wc-red-700);
+    color: var(--wc-white);
+    font-weight: 700;
+}
+
+/* ---- Fields ---- */
+.form-row {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0 1rem;
+}
+
+.form-field {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 1.1rem;
+}
+
+    .form-field label {
+        margin-bottom: 0.35rem;
+        font-weight: 600;
+        color: var(--wc-ink);
+    }
+
+    .form-field input,
+    .form-field select,
+    .form-field textarea {
+        padding: 0.6rem 0.8rem;
+        border: 1px solid #d9c4c4;
+        border-radius: var(--wc-radius);
+        background-color: var(--wc-white);
+        font-family: inherit;
+        font-size: 1rem;
+        color: var(--wc-ink);
+    }
+
+    .form-field textarea {
+        resize: vertical;
+    }
+
+        .form-field input:focus,
+        .form-field select:focus,
+        .form-field textarea:focus {
+            outline: none;
+            border-color: var(--wc-red-700);
+            box-shadow: 0 0 0 3px var(--wc-red-100);
+        }
+
+.hint {
+    margin-top: 0.3rem;
+    font-size: 0.85rem;
+    color: var(--wc-muted);
+}
+
+    .hint.block {
+        display: block;
+        margin: -0.5rem 0 1.1rem;
+    }
+
+.optional {
+    font-weight: 400;
+    font-size: 0.85rem;
+    color: var(--wc-muted);
+}
+
+/* ---- Preference toggles ---- */
+.option-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.option-tile {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid #d9c4c4;
+    border-radius: var(--wc-radius);
+    cursor: pointer;
+}
+
+    .option-tile:hover {
+        border-color: var(--wc-red-700);
+    }
+
+    .option-tile:has(input:checked) {
+        border-color: var(--wc-red-700);
+        background-color: var(--wc-red-50);
+        box-shadow: 0 0 0 2px var(--wc-red-100);
+    }
+
+    .option-tile input {
+        width: 1.1rem;
+        height: 1.1rem;
+        margin-top: 0.2rem;
+        accent-color: var(--wc-red-700);
+    }
+
+.option-text {
+    display: flex;
+    flex-direction: column;
+}
+
+.option-title {
+    font-weight: 600;
+    color: var(--wc-ink);
+}
+
+.option-desc {
+    font-size: 0.9rem;
+    color: var(--wc-muted);
+}
+
+/* ---- Notes ---- */
+.info-note {
+    margin-top: 0.25rem;
+    padding: 0.75rem 1rem;
+    border-left: 4px solid var(--wc-red-700);
+    border-radius: 6px;
+    background-color: var(--wc-red-50);
+    color: var(--wc-red-900);
+    font-size: 0.92rem;
+}
+
+/* ---- Agreement + submit ---- */
+.check-field {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-bottom: 0.75rem;
+}
+
+    .check-field input {
+        width: 1.1rem;
+        height: 1.1rem;
+        accent-color: var(--wc-red-700);
+    }
+
+    .check-field label {
+        color: var(--wc-ink);
+    }
+
+.btn-register {
+    width: 100%;
+    margin-top: 0.5rem;
+    padding: 0.8rem;
+    border: none;
+    border-radius: var(--wc-radius);
+    background-color: var(--wc-red-700);
+    color: var(--wc-white);
+    font-size: 1.1rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+    .btn-register:hover {
+        background-color: var(--wc-red-600);
+    }
+
+    .btn-register:focus-visible {
+        outline: 2px solid var(--wc-red-900);
+        outline-offset: 2px;
+    }
+
+.signin-note {
+    margin: 1rem 0 0;
+    text-align: center;
+    font-size: 0.95rem;
+    color: var(--wc-muted);
+}
+
+.back-link {
+    display: inline-block;
+    margin-top: 1.5rem;
+    font-size: 0.9rem;
+    color: var(--wc-red-700);
+    text-decoration: none;
+}
+
+    .back-link:hover {
+        text-decoration: underline;
+    }
+
+/* ---- Small screens ---- */
+@media (max-width: 640px) {
+    .register-header {
+        padding: 1.5rem 1.25rem;
+    }
+
+        .register-header h1 {
+            font-size: 1.6rem;
+        }
+
+    .register-card {
+        padding: 1.25rem;
+    }
+
+    .form-row {
+        grid-template-columns: 1fr;
+    }
+}
