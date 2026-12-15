@@ -1,0 +1,29 @@
+﻿@page "/login"
+@using Microsoft.AspNetCore.Mvc
+
+<PageTitle>Sign in</PageTitle>
+
+<h3>Sign in</h3>
+
+@if (Error == "locked")
+{
+    <p class="text-danger">This account is locked after too many failed attempts. Try again in 15 minutes.</p>
+}
+else if (Error == "invalid")
+{
+    <p class="text-danger">Email or password is incorrect.</p>
+}
+
+<form method="post" action="/account/login">
+    <div>
+        <label>Email <input type="email" name="email" required /></label>
+    </div>
+    <div>
+        <label>Password <input type="password" name="password" required /></label>
+    </div>
+    <button type="submit">Sign in</button>
+</form>
+
+@code {
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+}

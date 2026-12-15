@@ -1,0 +1,79 @@
+﻿@page "/mfa/setup"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Wellness_Center_Management_System_Class_Project.Models
+@inject UserManager<UserAccount> Users
+@inject AuthenticationStateProvider AuthProvider
+@inject NavigationManager Nav
+
+<PageTitle>Set up two-factor sign-in</PageTitle>
+
+<h3>Set up two-factor sign-in</h3>
+
+@if (message is not null)
+{
+    <p>@message</p>
+}
+
+@if (secretKey is not null && user is not null && !user.TwoFactorEnabled)
+{
+    <p>In an authenticator app (such as Microsoft Authenticator or Google Authenticator), add a new account and enter this setup key:</p>
+    <p><code>@secretKey</code></p>
+
+    <p>Then type the 6-digit code the app shows:</p>
+    <input @bind="code" inputmode="numeric" autocomplete="one-time-code" />
+    <button @onclick="Verify">Turn on two-factor sign-in</button>
+}
+
+@code {
+    private UserAccount? user;
+    private string? secretKey;
+    private string? code;
+    private string? message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        user = await Users.GetUserAsync(state.User);
+
+        if (user is null)
+        {
+            Nav.NavigateTo("/login");
+            return;
+        }
+
+        if (user.TwoFactorEnabled)
+        {
+            message = "Two-factor sign-in is already on for this account.";
+            return;
+        }
+
+        secretKey = await Users.GetAuthenticatorKeyAsync(user);
+        if (string.IsNullOrEmpty(secretKey))
+        {
+            await Users.ResetAuthenticatorKeyAsync(user);
+            secretKey = await Users.GetAuthenticatorKeyAsync(user);
+        }
+    }
+
+    private async Task Verify()
+    {
+        if (user is null) return;
+
+        var clean = (code ?? "").Replace(" ", "").Replace("-", "");
+        var valid = await Users.VerifyTwoFactorTokenAsync(
+            user, Users.Options.Tokens.AuthenticatorTokenProvider, clean);
+
+        if (!valid)
+        {
+            message = "That code didn't match. Check the app and try again.";
+            return;
+        }
+
+        await Users.SetTwoFactorEnabledAsync(user, true);
+        message = "Two-factor sign-in is on. Sign out and sign in again to test it.";
+    }
+}
