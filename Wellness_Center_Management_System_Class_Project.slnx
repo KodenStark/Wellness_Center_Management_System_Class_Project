@@ -1,3 +1,4 @@
 <Solution>
+  <Project Path="../Wellness_Center_Management_System_Class_Project.Tests/Wellness_Center_Management_System_Class_Project.Tests.csproj" />
   <Project Path="Wellness_Center_Management_System_Class_Project.csproj" />
 </Solution>
