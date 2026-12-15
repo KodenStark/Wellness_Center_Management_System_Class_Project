@@ -1,0 +1,31 @@
+<nav class="top-navbar">
+    <a class="brand" href="/">Wellness Center</a>
+
+    <form class="nav-search" method="get" action="/">
+        <input type="search" name="q" placeholder="Search classes..." aria-label="Search classes" />
+
+        <select name="category" aria-label="Category">
+            <option value="">All categories</option>
+            @* TODO: populate from data once categories exist *@
+            <option value="yoga">Yoga</option>
+            <option value="massage">Massage</option>
+            <option value="fitness">Fitness</option>
+        </select>
+
+        <select name="location" aria-label="Location">
+            <option value="">All locations</option>
+            @* TODO: populate from Locations table *@
+            <option value="downtown">Downtown</option>
+            <option value="westside">Westside</option>
+        </select>
+
+        <button type="submit">Search</button>
+    </form>
+    @*To be added: Sign in should change to "My Account" when user is signed in*@
+    <div class="nav-account">
+        <a href="/login">Sign in</a>
+    </div>
+    <div class="nav-account">
+        <a href="/BusinessLandingPage">For Business</a>
+    </div>
+</nav>

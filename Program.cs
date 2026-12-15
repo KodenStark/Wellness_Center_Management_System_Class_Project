@@ -45,6 +45,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+
 app.MapPost("/account/login", async (HttpContext http, SignInManager<UserAccount> signIn, UserManager<UserAccount> users, AppDbContext db) =>
 {
     var form = await http.Request.ReadFormAsync();

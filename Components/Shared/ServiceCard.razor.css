@@ -1,0 +1,62 @@
+.service-card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 1.25rem 1.25rem 1.5rem;
+    background-color: var(--wc-white);
+    border: 1px solid var(--wc-red-100);
+    border-top: 4px solid var(--wc-red-700);
+    border-radius: var(--wc-radius);
+    box-shadow: var(--wc-shadow);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+    .service-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 6px 16px rgba(127, 29, 29, 0.18);
+    }
+
+.service-name {
+    margin: 0 0 0.75rem;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--wc-red-900);
+}
+
+.service-company,
+.service-provider {
+    margin: 0 0 0.25rem;
+    font-size: 0.9rem;
+    color: var(--wc-muted);
+}
+
+    .service-company strong,
+    .service-provider strong {
+        color: var(--wc-ink);
+    }
+
+.service-description {
+    flex: 1;
+    margin: 0.75rem 0 1.25rem;
+    line-height: 1.5;
+}
+
+.btn-book {
+    align-self: flex-start;
+    padding: 0.55rem 1.4rem;
+    border-radius: var(--wc-radius);
+    background-color: var(--wc-red-700);
+    color: var(--wc-white);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+    .btn-book:hover {
+        background-color: var(--wc-red-600);
+        color: var(--wc-white);
+    }
+
+    .btn-book:focus-visible {
+        outline: 2px solid var(--wc-red-900);
+        outline-offset: 2px;
+    }

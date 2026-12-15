@@ -1,0 +1,213 @@
+﻿@page "/payment"
+@page "/payment/{BookingId:guid}"
+
+<PageTitle>Payment</PageTitle>
+
+<section class="payment-header">
+    <h1>Complete your booking</h1>
+    <p>Review your appointment details and enter your payment information.</p>
+</section>
+
+<div class="payment-wrapper">
+    <section class="payment-card">
+        <div class="card-title">
+            <h2>Booking details</h2>
+            <span class="status-badge">@booking.Status</span>
+        </div>
+        
+        <div class="booking-grid">
+            <div class="booking-item">
+                <span class="booking-label">Service</span>
+                <span class="booking-value">@booking.ServiceName</span>
+            </div>
+            <div class="booking-item">
+                <span class="booking-label">Provider</span>
+                <span class="booking-value">@booking.ProviderName</span>
+            </div>
+            <div class="booking-item">
+                <span class="booking-label">Business</span>
+                <span class="booking-value">@booking.BusinessName</span>
+            </div>
+            <div class="booking-item">
+                <span class="booking-label">Location</span>
+                <span class="booking-value">@booking.LocationName</span>
+                <span class="booking-subvalue">@booking.LocationAddress</span>
+            </div>
+            <div class="booking-item">
+                <span class="booking-label">Date</span>
+                <span class="booking-value">@booking.Start.ToString("dddd, MMMM d, yyyy")</span>
+            </div>
+            <div class="booking-item">
+                <span class="booking-label">Time</span>
+                <span class="booking-value">@booking.Start.ToString("h:mm tt") &ndash; @booking.Start.AddMinutes(booking.DurationMinutes).ToString("h:mm tt")</span>
+                <span class="booking-subvalue">@booking.DurationMinutes minutes</span>
+            </div>
+            <div class="booking-item">
+                <span class="booking-label">Booking reference</span>
+                <span class="booking-value mono">@booking.Reference</span>
+            </div>
+            <div class="booking-item">
+                <span class="booking-label">Booked via</span>
+                <span class="booking-value">@booking.Channel</span>
+            </div>
+        </div>
+
+        <div class="policy-note">
+            <strong>Cancellation policy:</strong>
+            Cancel at least @booking.CancellationWindowHours hours before your appointment for a full refund.
+            A no-show fee of @FormatCents(booking.NoShowFeeCents) may apply.
+        </div>
+
+        <div class="price-summary">
+            <div class="price-row">
+                <span>Service price</span>
+                <span>@FormatCents(booking.PriceCents)</span>
+            </div>
+            <div class="price-row">
+                <span>Deposit required</span>
+                <span>@FormatCents(booking.DepositCents)</span>
+            </div>
+            <div class="price-row">
+                <span>Tax</span>
+                <span>@FormatCents(booking.TaxCents)</span>
+            </div>
+            <div class="price-row total">
+                <span>Total</span>
+                <span>@FormatCents(booking.PriceCents + booking.TaxCents)</span>
+            </div>
+        </div>
+    </section>
+
+    
+    <section class="payment-card">
+        <div class="card-title">
+            <h2>Payment</h2>
+        </div>
+
+        <form class="payment-form" method="post">
+            <fieldset>
+                <legend>Amount to pay</legend>
+                <label class="option-tile">
+                    <input type="radio" name="paymentAmount" value="full" checked />
+                    <span class="option-text">
+                        <span class="option-title">Pay in full</span>
+                        <span class="option-desc">@FormatCents(booking.PriceCents + booking.TaxCents) today</span>
+                    </span>
+                </label>
+                <label class="option-tile">
+                    <input type="radio" name="paymentAmount" value="deposit" />
+                    <span class="option-text">
+                        <span class="option-title">Pay deposit only</span>
+                        <span class="option-desc">@FormatCents(booking.DepositCents) today, remainder due at appointment</span>
+                    </span>
+                </label>
+            </fieldset>
+
+            <fieldset>
+                <legend>Card information</legend>
+                <div class="form-field">
+                    <label for="cardName">Name on card</label>
+                    <input id="cardName" name="cardName" type="text" placeholder="Jane Doe" autocomplete="cc-name" required />
+                </div>
+                <div class="form-field">
+                    <label for="cardNumber">Card number</label>
+                    <input id="cardNumber" name="cardNumber" type="text" inputmode="numeric" placeholder="1234 5678 9012 3456" autocomplete="cc-number" maxlength="19" required />
+                </div>
+                <div class="form-row">
+                    <div class="form-field">
+                        <label for="cardExpiry">Expiration (MM/YY)</label>
+                        <input id="cardExpiry" name="cardExpiry" type="text" inputmode="numeric" placeholder="MM/YY" autocomplete="cc-exp" maxlength="5" required />
+                    </div>
+                    <div class="form-field">
+                        <label for="cardCvc">Security code</label>
+                        <input id="cardCvc" name="cardCvc" type="text" inputmode="numeric" placeholder="CVC" autocomplete="cc-csc" maxlength="4" required />
+                    </div>
+                </div>
+            </fieldset>
+
+            <fieldset>
+                <legend>Billing address</legend>
+                <div class="form-field">
+                    <label for="billingLine1">Address line 1</label>
+                    <input id="billingLine1" name="billingLine1" type="text" placeholder="123 Main St" autocomplete="address-line1" required />
+                </div>
+                <div class="form-field">
+                    <label for="billingLine2">Address line 2 <span class="optional">(optional)</span></label>
+                    <input id="billingLine2" name="billingLine2" type="text" placeholder="Apt, suite, unit" autocomplete="address-line2" />
+                </div>
+                <div class="form-row three">
+                    <div class="form-field">
+                        <label for="billingCity">City</label>
+                        <input id="billingCity" name="billingCity" type="text" autocomplete="address-level2" required />
+                    </div>
+                    <div class="form-field">
+                        <label for="billingState">State</label>
+                        <input id="billingState" name="billingState" type="text" autocomplete="address-level1" maxlength="2" placeholder="IL" required />
+                    </div>
+                    <div class="form-field">
+                        <label for="billingZip">ZIP code</label>
+                        <input id="billingZip" name="billingZip" type="text" inputmode="numeric" autocomplete="postal-code" maxlength="10" required />
+                    </div>
+                </div>
+                <div class="form-field">
+                    <label for="billingCountry">Country</label>
+                    <select id="billingCountry" name="billingCountry" autocomplete="country">
+                        <option value="US" selected>United States</option>
+                        <option value="CA">Canada</option>
+                    </select>
+                </div>
+            </fieldset>
+
+            <fieldset>
+                <legend>Receipt</legend>
+                <div class="form-field">
+                    <label for="receiptEmail">Email for receipt</label>
+                    <input id="receiptEmail" name="receiptEmail" type="email" placeholder="you@example.com" autocomplete="email" required />
+                </div>
+            </fieldset>
+
+            <div class="check-field">
+                <input id="saveCard" name="saveCard" type="checkbox" />
+                <label for="saveCard">Save this card for future bookings</label>
+            </div>
+            <div class="check-field">
+                <input id="agreePolicy" name="agreePolicy" type="checkbox" required />
+                <label for="agreePolicy">I agree to the cancellation and no-show policy above</label>
+            </div>
+
+            <button type="submit" class="btn-pay">Pay @FormatCents(booking.PriceCents + booking.TaxCents)</button>
+            <p class="secure-note">&#128274; Payments are processed securely. Card details are never stored on our servers.</p>
+        </form>
+
+        <a class="back-link" href="/">&larr; Back to services</a>
+    </section>
+</div>
+
+@code { //Placeholder for now, ADD CODE HERE
+    [Parameter] public Guid? BookingId { get; set; }
+
+    private record BookingSummary(
+        string Reference, string ServiceName, string ProviderName, string BusinessName,
+        string LocationName, string LocationAddress, DateTime Start, int DurationMinutes,
+        string Status, string Channel, long PriceCents, long? DepositCents, long TaxCents,
+        int CancellationWindowHours, long? NoShowFeeCents);
+
+    private readonly BookingSummary booking = new(
+        Reference: "WC-8F3A21",
+        ServiceName: "Deep Tissue Massage",
+        ProviderName: "John Smith",
+        BusinessName: "Healing Hands Spa",
+        LocationName: "Downtown Studio",
+        LocationAddress: "450 Lake St, Chicago, IL 60601",
+        Start: new DateTime(2026, 12, 20, 14, 0, 0),
+        DurationMinutes: 60,
+        Status: "Confirmed",
+        Channel: "Online",
+        PriceCents: 9500,
+        DepositCents: 2500,
+        TaxCents: 0,
+        CancellationWindowHours: 24,
+        NoShowFeeCents: 4000);
+
+    private static string FormatCents(long? cents) => ((cents ?? 0) / 100m).ToString("C");
+}

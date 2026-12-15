@@ -1,0 +1,156 @@
+﻿@page "/BusinessLandingPage"
+
+<PageTitle>WMS for Business</PageTitle>
+
+@* ---------- Hero ---------- *@
+<section class="hero">
+    <div class="hero-text">
+        <span class="eyebrow">WMS for Business</span>
+        <h1>Manage your whole wellness business in one place</h1>
+        <p>
+            Online booking, payments, client records, memberships, staff tracking and reporting.
+            Everything a spa, studio or clinic needs under one platform.
+        </p>
+        <div class="hero-actions">
+            @* TODO: point at the business sign-up page once it exists *@
+            <a class="btn-primary-lg" href="/business/register">Get started</a>
+            <a class="btn-outline-lg" href="#features">See all features</a>
+        </div>
+    </div>
+
+    <ul class="hero-highlights">
+        <li><strong>24/7</strong><span>online booking, rescheduling and cancellation</span></li>
+        <li><strong>&lt; 1 min</strong><span>booking confirmations via email or text</span></li>
+        <li><strong>Real Time Reports</strong><span>for evaluating for your business fast</span></li>
+    </ul>
+</section>
+
+@* ---------- Benefits ---------- *@
+<section class="section">
+    <div class="section-heading">
+        <h2>Why businesses choose WMS</h2>
+        <p>All your data, marketing, service, and payments, in one platform</p>
+    </div>
+
+    <div class="benefit-grid">
+        @for (var i = 0; i < benefits.Count; i++)
+        {
+            var b = benefits[i];
+            <article class="benefit-card">
+                <span class="benefit-number">@(i + 1)</span>
+                <h3>@b.Title</h3>
+                <p>@b.Description</p>
+            </article>
+        }
+    </div>
+</section>
+
+@* ---------- Features ---------- *@
+<section class="section" id="features">
+    <div class="section-heading">
+        <h2>Everything included</h2>
+        <p>One account covers the tools you'd otherwise pay for separately.</p>
+    </div>
+
+    <ul class="feature-grid">
+        @foreach (var f in features)
+        {
+            <li class="feature-item">
+                <span class="feature-check" aria-hidden="true">&#10003;</span>
+                <div>
+                    <h3>@f.Title</h3>
+                    <p>@f.Description</p>
+                </div>
+            </li>
+        }
+    </ul>
+</section>
+
+@* ---------- Who it's for ---------- *@
+<section class="section">
+    <div class="section-heading">
+        <h2>Sized for your business</h2>
+        <p>From a single booth renter to a chain with several locations.</p>
+    </div>
+
+    <div class="size-grid">
+        <article class="size-card">
+            <h3>Independent providers</h3>
+            <p>Booth renters and solo practitioners get online booking, payments and reminders without a front desk.</p>
+        </article>
+        <article class="size-card">
+            <h3>Studios &amp; spas</h3>
+            <p>Manage staff schedules, rooms, equipment, classes, memberships and retail from one dashboard.</p>
+        </article>
+        <article class="size-card">
+            <h3>Multi-location chains</h3>
+            <p>Owners oversee every location from one login, with reporting across the whole business.</p>
+        </article>
+    </div>
+</section>
+
+@* ---------- Security & how WMS fits in ---------- *@
+<section class="section">
+    <div class="trust-grid">
+        <article class="trust-card">
+            <h2>Your clients' data stays protected</h2>
+            <ul>
+                <li>Each business's data is walled off from every other business.</li>
+                <li>Data is encrypted in transit and at rest.</li>
+                <li>Owner accounts require multi-factor authentication.</li>
+                <li>Businesses offering clinical services get HIPAA safeguards.</li>
+                <li>Card numbers are never stored by WMS. Payments are handled by a PCI-compliant payment processor.</li>
+            </ul>
+        </article>
+
+        <article class="trust-card muted">
+            <h2>Works alongside the tools you already use</h2>
+            <ul>
+                <li><strong>Payroll:</strong> WMS tracks hours, commissions and tips, then exports the data to your payroll provider.</li>
+                <li><strong>Accounting:</strong> Export sales and other reports to your accounting tools.</li>
+                <li><strong>Clinical records:</strong> WMS keeps intake forms, visit history and session notes. It isn't an electronic health record and doesn't handle diagnosis, treatment plans or insurance billing.</li>
+            </ul>
+        </article>
+    </div>
+</section>
+
+@* ---------- Final call to action ---------- *@
+<section class="cta-band">
+    <h2>Ready to spend less time on the phone?</h2>
+    <p>Set up your business, add your services and start taking online bookings.</p>
+    <a class="btn-light-lg" href="/BusinessRegistration">Register your business</a>
+</section>
+
+@code {
+    private record InfoItem(string Title, string Description);
+
+    private readonly List<InfoItem> benefits = new()
+    {
+        new("Less phone and front-desk booking work",
+            "Clients book, reschedule and cancel online 24 hours a day. A confirmation goes out by email or text within 1 minute."),
+        new("No double-bookings",
+            "WMS rejects any booking that would overlap for a provider, room or piece of equipment, and it manages your waitlists."),
+        new("Fewer no-shows and late cancellations",
+            "Reminders go out automatically 24 hours ahead, or whenever you choose. Deposits, card-on-file rules and no-show fees follow your own policy."),
+        new("One system instead of several tools",
+            "Scheduling, point of sale, client records, memberships and packages, inventory, payroll tracking, marketing and reporting, all in one account."),
+        new("Client and health data is protected",
+            "Your data is walled off from other businesses and encrypted in transit and at rest. Owner accounts require multi-factor authentication."),
+        new("Help finding new clients",
+            "List your business on the WMS Marketplace, where clients can browse, read reviews and book with you."),
+        new("Clear business reports",
+            "Run sales, attendance, retention and staff performance reports, and export them to your accounting tools.")
+    };
+
+    private readonly List<InfoItem> features = new()
+    {
+        new("Intake & session notes", "Digital intake and consent forms, visit history and provider session notes."),
+        new("Flexible payments", "Accept cards, digital wallets or cash. Send invoices and issue refunds."),
+        new("Memberships & packages", "Memberships, packages, class credits and gift cards that renew and expire on their own."),
+        new("Retail & inventory", "Sell products at checkout and get alerts when stock runs low."),
+        new("Staff pay tracking", "Track commissions and tips, then export everything for payroll."),
+        new("Client messaging & marketing", "Two-way chat with clients, plus email and text marketing campaigns."),
+        new("Virtual sessions", "Live-stream classes and run online one-on-one sessions."),
+        new("Multi-location management", "Run every location from one owner login, with shared reporting.")
+    };
+}
