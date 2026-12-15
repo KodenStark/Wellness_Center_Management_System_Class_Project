@@ -1,0 +1,15 @@
+<div class="service-card">
+    <h3 class="service-name">@ServiceName</h3>
+    <p class="service-company"><strong>Offered by:</strong> @CompanyName</p>
+    <p class="service-provider"><strong>Provider:</strong> @ProviderName</p>
+    <p class="service-description">@Description</p>
+    <a class="btn-book" href="@($"/bookings/{ServiceId}")">Book now</a>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Guid ServiceId { get; set; }
+    [Parameter] public string ServiceName { get; set; } = string.Empty;
+    [Parameter] public string CompanyName { get; set; } = string.Empty;
+    [Parameter] public string ProviderName { get; set; } = string.Empty;
+    [Parameter] public string Description { get; set; } = string.Empty;
+}
