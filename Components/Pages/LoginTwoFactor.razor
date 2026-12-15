@@ -1,0 +1,24 @@
+﻿@page "/login-2fa"
+
+<PageTitle>Enter your code</PageTitle>
+
+<h3>Enter your code</h3>
+
+@if (Error == "invalid")
+{
+    <p class="text-danger">That code didn't match. Try again.</p>
+}
+
+<form method="post" action="/account/login-2fa">
+    <div>
+        <label>
+            Code from your authenticator app
+            <input name="code" inputmode="numeric" autocomplete="one-time-code" required />
+        </label>
+    </div>
+    <button type="submit">Verify</button>
+</form>
+
+@code {
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+}
