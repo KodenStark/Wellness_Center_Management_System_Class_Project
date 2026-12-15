@@ -62,15 +62,61 @@ namespace Wellness_Center_Management_System_Class_Project.Data
         // Write checks (DB-01, DC-08). Records can only be saved under the current business.
         public override int SaveChanges(bool acceptAllChangesOnSuccess)
         {
+            AddPermissionAuditRows();
             EnforceTenantWrites();
             return base.SaveChanges(acceptAllChangesOnSuccess);
         }
 
         public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
         {
+            AddPermissionAuditRows();
             EnforceTenantWrites();
             return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         }
+
+        // Writes an audit row for each permission-related field that changed (SEC-05, STF-05).
+        private void AddPermissionAuditRows()
+        {
+            var rows = new List<AuditLogEntry>();
+
+            foreach (var entry in ChangeTracker.Entries().ToList())
+            {
+                if (entry.State != EntityState.Modified)
+                    continue;
+
+                if (entry.Entity is UserAccount account)
+                {
+                    AddIfChanged(rows, entry, nameof(UserAccount.Role), "RoleChanged", account.BusinessID, account.Id);
+                    AddIfChanged(rows, entry, nameof(UserAccount.Status), "StatusChanged", account.BusinessID, account.Id);
+                }
+                else if (entry.Entity is StaffMember staff)
+                {
+                    AddIfChanged(rows, entry, nameof(StaffMember.PayrollPermission), "PayrollPermissionChanged", staff.BusinessId, staff.StaffId);
+                    AddIfChanged(rows, entry, nameof(StaffMember.InactiveSince), "InactiveSinceChanged", staff.BusinessId, staff.StaffId);
+                }
+            }
+
+            AuditLogEntries.AddRange(rows);
+        }
+
+        private void AddIfChanged(List<AuditLogEntry> rows, EntityEntry entry, string property, string action, Guid? businessId, Guid objectId)
+        {
+            if (!entry.Property(property).IsModified)
+                return;
+
+            rows.Add(new AuditLogEntry
+            {
+                BusinessId = businessId,
+                ActorAccountId = _tenant.ActorAccountId,
+                ActorEmail = _tenant.ActorEmail,
+                Action = $"{action}: {Describe(entry.OriginalValues[property])} -> {Describe(entry.CurrentValues[property])}",
+                ObjectType = entry.Metadata.ClrType.Name,
+                ObjectId = objectId,
+                AtUtc = DateTime.UtcNow
+            });
+        }
+
+        private static string Describe(object? value) => value?.ToString() ?? "none";
 
         private void EnforceTenantWrites()
         {

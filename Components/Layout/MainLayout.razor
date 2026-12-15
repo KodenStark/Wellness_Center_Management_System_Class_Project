@@ -29,5 +29,7 @@
         var state = await AuthProvider.GetAuthenticationStateAsync();
         var user = await Users.GetUserAsync(state.User);
         Tenant.BusinessId = user?.BusinessID;
+        Tenant.ActorAccountId = user?.Id;
+        Tenant.ActorEmail = user?.Email;
     }
 }

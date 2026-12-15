@@ -3,5 +3,7 @@
     public class TenantContext
     {
         public Guid? BusinessId { get; set; }
+        public Guid? ActorAccountId { get; set; }
+        public string? ActorEmail { get; set; }
     }
 }
