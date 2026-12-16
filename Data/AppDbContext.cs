@@ -27,6 +27,8 @@ namespace Wellness_Center_Management_System_Class_Project.Data
             [typeof(Resource)] = nameof(Resource.BusinessId),
             [typeof(ClassSession)] = nameof(ClassSession.BusinessId),
             [typeof(Booking)] = nameof(Booking.BusinessId),
+            [typeof(CheckIn)] = nameof(CheckIn.BusinessId),
+            [typeof(Message)] = nameof(Message.BusinessId),
         };
 
         public DbSet<Business> Businesses => Set<Business>();
@@ -38,6 +40,8 @@ namespace Wellness_Center_Management_System_Class_Project.Data
         public DbSet<ClassSession> ClassSessions => Set<ClassSession>();
         public DbSet<Booking> Bookings => Set<Booking>();
         public DbSet<AuditLogEntry> AuditLogEntries => Set<AuditLogEntry>();
+        public DbSet<CheckIn> CheckIns => Set<CheckIn>();
+        public DbSet<Message> Messages => Set<Message>();
 
         protected override void OnModelCreating(ModelBuilder builder)
         {
@@ -57,6 +61,11 @@ namespace Wellness_Center_Management_System_Class_Project.Data
             builder.Entity<ClassSession>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
             builder.Entity<Booking>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
             builder.Entity<AuditLogEntry>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
+            builder.Entity<CheckIn>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
+            builder.Entity<Message>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
+
+            // CHK-05: one check-in per booking.
+            builder.Entity<CheckIn>().HasIndex(c => c.BookingId).IsUnique();
         }
 
         // Write checks (DB-01, DC-08). Records can only be saved under the current business.
