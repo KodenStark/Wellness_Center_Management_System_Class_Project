@@ -1,0 +1,23 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+
+@* Each tab group only renders for users who meet that policy (see Security/AppPolicies.cs) *@
+<nav class="second-navbar">
+    @* Any business-side account: Owner, Manager, RegionalManager, SupportStaff, ServiceProvider, IndependentContractor *@
+    <AuthorizeView Policy="@AppPolicies.BusinessStaff">
+        <NavLink class="tab dashboard" href="/" Match="NavLinkMatch.All">Dashboard</NavLink>
+    </AuthorizeView>
+
+    @* Front desk and up: Owner, Manager, RegionalManager, SupportStaff *@
+    <AuthorizeView Policy="@AppPolicies.FrontDeskLevel">
+        <NavLink class="tab" href="/bookings">Bookings</NavLink>
+        <NavLink class="tab" href="/client-records">Clients</NavLink>
+        <NavLink class="tab" href="/payments">Payments</NavLink>
+    </AuthorizeView>
+
+    @* Managers and up: Owner, Manager, RegionalManager *@
+    <AuthorizeView Policy="@AppPolicies.ManagerLevel">
+        <NavLink class="tab" href="/business-admin">Staffing</NavLink>
+        <NavLink class="tab" href="/client-engagement">Client Engagement</NavLink>
+        <NavLink class="tab" href="/inventory">Inventory</NavLink>
+    </AuthorizeView>
+</nav>
