@@ -1,164 +1,34 @@
-﻿@page "/BusinessRegistration"
+﻿@page "/business/register"
 
 <PageTitle>Register your business</PageTitle>
 
-<section class="register-header">
-    <h1>Register your business</h1>
-    <p>Create your WMS account to start taking online bookings.</p>
-</section>
+<h3>Register your business</h3>
 
-<div class="register-wrapper">
-    @* TODO: wire up submission (create Business, owner UserAccount and first Location, then send the owner to /mfa/setup). *@
-    <form class="register-form" method="post">
+@if (!string.IsNullOrEmpty(Error))
+{
+    <p class="text-danger">@Error</p>
+}
 
-        @* ---------- Business details (Models/Business.cs) ---------- *@
-        <section class="register-card">
-            <div class="card-title">
-                <span class="step-number">1</span>
-                <div>
-                    <h2>Business details</h2>
-                    <p>How your business is registered and how clients will see it.</p>
-                </div>
-            </div>
+<form method="post" action="/account/register">
+    <h5>Business</h5>
+    <div><label>Legal name <input name="legalName" required maxlength="200" /></label></div>
+    <div><label>Display name <input name="displayName" required maxlength="100" /></label></div>
+    <div><label>Time zone <input name="timeZone" value="America/Chicago" required maxlength="50" /></label></div>
 
-            <div class="form-field">
-                <label for="legalName">Legal business name</label>
-                <input id="legalName" name="LegalName" type="text" maxlength="200" placeholder="Healing Hands Spa LLC" autocomplete="organization" required />
-                <span class="hint">The name on your business registration and tax documents.</span>
-            </div>
+    <h5>First location</h5>
+    <div><label>Location name <input name="locationName" required maxlength="100" /></label></div>
+    <div><label>Address <input name="address" required maxlength="300" /></label></div>
+    <div><label>Hours <input name="hours" required maxlength="500" /></label></div>
 
-            <div class="form-field">
-                <label for="displayName">Display name</label>
-                <input id="displayName" name="DisplayName" type="text" maxlength="100" placeholder="Healing Hands Spa" required />
-                <span class="hint">Shown to clients on the WMS Marketplace and in booking confirmations.</span>
-            </div>
+    <h5>Owner account</h5>
+    <div><label>First name <input name="firstName" required maxlength="100" /></label></div>
+    <div><label>Last name <input name="lastName" required maxlength="100" /></label></div>
+    <div><label>Email <input type="email" name="email" required maxlength="256" /></label></div>
+    <div><label>Password <input type="password" name="password" required /></label></div>
 
-            <div class="form-field">
-                <label for="timeZone">Time zone</label>
-                <select id="timeZone" name="TimeZone" required>
-                    @foreach (var tz in timeZones)
-                    {
-                        <option value="@tz.Id" selected="@(tz.Id == "America/Chicago")">@tz.Label</option>
-                    }
-                </select>
-                <span class="hint">Used for your schedule, reminders and reports.</span>
-            </div>
-
-            <label class="option-tile">
-                <input type="checkbox" name="HIPPAStatus" value="true" />
-                <span class="option-text">
-                    <span class="option-title">We offer clinical services</span>
-                    <span class="option-desc">
-                        Turn this on if you handle protected health information. WMS will apply HIPAA safeguards to your account.
-                    </span>
-                </span>
-            </label>
-        </section>
-
-        @* ---------- First location (Models/Location.cs) ---------- *@
-        <section class="register-card">
-            <div class="card-title">
-                <span class="step-number">2</span>
-                <div>
-                    <h2>First location</h2>
-                    <p>You can add more locations after you sign in.</p>
-                </div>
-            </div>
-
-            <div class="form-field">
-                <label for="locationName">Location name</label>
-                <input id="locationName" name="LocationName" type="text" maxlength="100" placeholder="Downtown Studio" required />
-            </div>
-
-            <div class="form-field">
-                <label for="locationAddress">Street address</label>
-                <input id="locationAddress" name="LocationAddress" type="text" maxlength="300" placeholder="450 Lake St, Chicago, IL 60601" autocomplete="street-address" required />
-            </div>
-
-            <div class="form-field">
-                <label for="locationHours">Business hours <span class="optional">(optional)</span></label>
-                <textarea id="locationHours" name="LocationHours" rows="3" maxlength="500" placeholder="Mon–Fri 9am–7pm, Sat 10am–4pm, Sun closed"></textarea>
-            </div>
-        </section>
-
-        @* ---------- Owner account (Models/UserAccount.cs) ---------- *@
-        <section class="register-card">
-            <div class="card-title">
-                <span class="step-number">3</span>
-                <div>
-                    <h2>Owner account</h2>
-                    <p>You'll use this to sign in and manage your business.</p>
-                </div>
-            </div>
-
-            <div class="form-row">
-                <div class="form-field">
-                    <label for="ownerFirstName">First name</label>
-                    <input id="ownerFirstName" name="OwnerFirstName" type="text" autocomplete="given-name" required />
-                </div>
-                <div class="form-field">
-                    <label for="ownerLastName">Last name</label>
-                    <input id="ownerLastName" name="OwnerLastName" type="text" autocomplete="family-name" required />
-                </div>
-            </div>
-
-            <div class="form-row">
-                <div class="form-field">
-                    <label for="ownerEmail">Email</label>
-                    <input id="ownerEmail" name="OwnerEmail" type="email" placeholder="you@example.com" autocomplete="email" required />
-                </div>
-                <div class="form-field">
-                    <label for="ownerPhone">Phone</label>
-                    <input id="ownerPhone" name="OwnerPhone" type="tel" placeholder="(555) 555-0123" autocomplete="tel" required />
-                </div>
-            </div>
-
-            <div class="form-row">
-                <div class="form-field">
-                    <label for="password">Password</label>
-                    <input id="password" name="Password" type="password" autocomplete="new-password" minlength="8" required />
-                </div>
-                <div class="form-field">
-                    <label for="confirmPassword">Confirm password</label>
-                    <input id="confirmPassword" name="ConfirmPassword" type="password" autocomplete="new-password" minlength="8" required />
-                </div>
-            </div>
-            <span class="hint block">At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol.</span>
-
-            <div class="info-note">
-                <strong>Two-factor sign-in is required for owners.</strong>
-                After you register, you'll set up an authenticator app before you can manage your business.
-            </div>
-        </section>
-
-        @* ---------- Agreement + submit ---------- *@
-        <section class="register-card">
-            <div class="check-field">
-                <input id="agreeTerms" name="AgreeTerms" type="checkbox" required />
-                <label for="agreeTerms">I agree to the WMS Terms of Service and Privacy Policy</label>
-            </div>
-
-            <button type="submit" class="btn-register">Create business account</button>
-
-            <p class="signin-note">Already registered? <a href="/login">Sign in</a></p>
-        </section>
-    </form>
-
-    <a class="back-link" href="/BusinessLandingPage">&larr; Back to WMS for Business</a>
-</div>
+    <button type="submit">Register</button>
+</form>
 
 @code {
-    private record TimeZoneOption(string Id, string Label);
-
-    // IANA IDs, matching the format of Business.TimeZone ("America/Chicago").
-    private readonly List<TimeZoneOption> timeZones = new()
-    {
-        new("America/New_York", "Eastern Time (ET)"),
-        new("America/Chicago", "Central Time (CT)"),
-        new("America/Denver", "Mountain Time (MT)"),
-        new("America/Phoenix", "Mountain Time – Arizona (no DST)"),
-        new("America/Los_Angeles", "Pacific Time (PT)"),
-        new("America/Anchorage", "Alaska Time (AKT)"),
-        new("Pacific/Honolulu", "Hawaii Time (HT)")
-    };
+    [SupplyParameterFromQuery] public string? Error { get; set; }
 }

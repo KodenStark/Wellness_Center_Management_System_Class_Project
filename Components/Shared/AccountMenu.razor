@@ -1,0 +1,83 @@
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Security
+@inject AuthenticationStateProvider AuthProvider
+@inject UserManager<UserAccount> Users
+@inject IDbContextFactory<AppDbContext> DbFactory
+
+@if (_user is null)
+{
+    <a class="btn btn-outline-light rounded-pill px-4" href="/login">Sign in</a>
+}
+else
+{
+    <div class="position-relative d-inline-block">
+        <button class="btn btn-outline-light rounded-pill px-4 fw-bold" title="Your profile" @onclick="Toggle">@_initials</button>
+
+        @if (_open)
+        {
+            <div class="card text-dark p-3 position-absolute end-0 mt-2" style="min-width: 280px; z-index: 1000;">
+                <strong>@_user.FirstName @_user.LastName</strong>
+                <div>@_user.Email</div>
+                <div>Role: @_user.Role</div>
+
+                @if (_business is not null)
+                {
+                    <hr />
+                    <div>Business: @_business.DisplayName</div>
+                    <div>Legal name: @_business.LegalName</div>
+                    <div>Time zone: @_business.TimeZone</div>
+                }
+
+                @if (_location is not null)
+                {
+                    <div>Location: @_location.Name</div>
+                    <div>Address: @_location.Address</div>
+                    <div>Hours: @_location.Hours</div>
+                }
+
+                <hr />
+                <AuthorizeView Policy="@AppPolicies.OwnerOnly">
+                    <a href="/business/settings">Business settings</a>
+                </AuthorizeView>
+
+                <form method="post" action="/account/logout" class="mt-2">
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">Log out</button>
+                </form>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private UserAccount? _user;
+    private Business? _business;
+    private Location? _location;
+    private string _initials = string.Empty;
+    private bool _open;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        if (state.User.Identity?.IsAuthenticated != true)
+            return;
+
+        _user = await Users.GetUserAsync(state.User);
+        if (_user is null)
+            return;
+
+        _initials = Initial(_user.FirstName) + Initial(_user.LastName);
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _business = await db.Businesses.FirstOrDefaultAsync();
+        _location = await db.Locations.OrderBy(l => l.Name).FirstOrDefaultAsync();
+    }
+
+    private void Toggle() => _open = !_open;
+
+    private static string Initial(string name) =>
+        string.IsNullOrWhiteSpace(name) ? string.Empty : name.Trim()[0].ToString().ToUpperInvariant();
+}

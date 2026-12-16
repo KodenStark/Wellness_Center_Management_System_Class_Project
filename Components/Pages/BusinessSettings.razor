@@ -1,0 +1,74 @@
+﻿@page "/business/settings"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = AppPolicies.OwnerOnly)]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Wellness_Center_Management_System_Class_Project.Security
+@using Wellness_Center_Management_System_Class_Project.Services
+@inject BusinessSettingsService Settings
+@inject AuthenticationStateProvider AuthProvider
+
+<PageTitle>Business settings</PageTitle>
+
+<h3>Business settings</h3>
+
+@if (_message is not null)
+{
+    <p class="text-success">@_message</p>
+}
+@if (_error is not null)
+{
+    <p class="text-danger">@_error</p>
+}
+
+<EditForm Model="_model" OnValidSubmit="SaveAsync">
+    <DataAnnotationsValidator />
+    <div>
+        <label>Business name</label>
+        <InputText @bind-Value="_model.Name" />
+        <ValidationMessage For="() => _model.Name" />
+    </div>
+    <button type="submit">Save</button>
+</EditForm>
+
+@code {
+    private NameModel _model = new();
+    private string? _message;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var business = await Settings.GetBusinessAsync();
+        if (business is null)
+        {
+            _error = "No business is linked to this account. Register a business first.";
+            return;
+        }
+
+        _model.Name = business.DisplayName;
+    }
+
+    private async Task SaveAsync()
+    {
+        _message = null;
+        _error = null;
+
+        try
+        {
+            var state = await AuthProvider.GetAuthenticationStateAsync();
+            await Settings.RenameAsync(state.User, _model.Name);
+            _message = "Business name updated.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private sealed class NameModel
+    {
+        [Required, StringLength(100)]
+        public string Name { get; set; } = string.Empty;
+    }
+}

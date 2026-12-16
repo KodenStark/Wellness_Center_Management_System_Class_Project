@@ -673,11 +673,21 @@ namespace Wellness_Center_Management_System_Class_Project.Migrations
                     b.Property<bool>("EmailConfirmed")
                         .HasColumnType("bit");
 
+                    b.Property<string>("FirstName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<Guid?>("GuardianAccountID")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid?>("GuardianId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("LastName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTime?>("LastSignIn")
                         .HasColumnType("datetime2");
