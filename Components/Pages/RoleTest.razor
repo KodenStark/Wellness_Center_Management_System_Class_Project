@@ -1,0 +1,4 @@
+﻿@page "/role-test"
+@attribute [Authorize(Policy = AppPolicies.OwnerOnly)]
+
+<h3>Owner area</h3>

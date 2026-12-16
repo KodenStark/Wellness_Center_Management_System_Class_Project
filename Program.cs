@@ -4,6 +4,9 @@ using Wellness_Center_Management_System_Class_Project.Components;
 using Wellness_Center_Management_System_Class_Project.Data;
 using Wellness_Center_Management_System_Class_Project.Models;
 using Wellness_Center_Management_System_Class_Project.Services;
+using Microsoft.AspNetCore.Authentication;
+using Wellness_Center_Management_System_Class_Project.Security;
+
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -17,6 +20,7 @@ builder.Services.AddScoped<BookingCancellationService>();
 builder.Services.AddSingleton<IMessageSender, ConsoleMessageSender>();
 builder.Services.AddScoped<CheckInService>();
 builder.Services.AddScoped<NotificationService>();
+builder.Services.AddScoped<IClaimsTransformation, RoleClaimsTransformation>();
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(
@@ -31,7 +35,7 @@ builder.Services.AddIdentity<UserAccount, IdentityRole<Guid>>(options =>
 .AddEntityFrameworkStores<AppDbContext>()
 .AddDefaultTokenProviders();
 
-builder.Services.AddAuthorization();
+builder.Services.AddWmsPolicies();
 builder.Services.AddCascadingAuthenticationState();
 
 var app = builder.Build();

@@ -4,7 +4,7 @@ namespace Wellness_Center_Management_System_Class_Project.Models
 {
     public class AuditLogEntry
     {
-        public Guid AuditLogEntryId { get; set; }
+         public Guid AuditLogEntryId { get; set; }
         public Guid? BusinessId { get; set; }
         public Guid? ActorAccountId { get; set; }
         [MaxLength(256)] public string? ActorEmail { get; set; }

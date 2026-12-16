@@ -5,7 +5,7 @@
 @using Wellness_Center_Management_System_Class_Project.Models
 @inject TenantContext Tenant
 @inject AuthenticationStateProvider AuthProvider
-@inject UserManager<UserAccount> Users
+@inject IServiceScopeFactory ScopeFactory
 
 <div class="page">
     <main>
@@ -27,7 +27,10 @@
     protected override async Task OnInitializedAsync()
     {
         var state = await AuthProvider.GetAuthenticationStateAsync();
-        var user = await Users.GetUserAsync(state.User);
+        // Own scope = own DbContext/connection, so this lookup can't overlap with the page's queries on the circuit's context.
+        using var scope = ScopeFactory.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<UserAccount>>();
+        var user = await users.GetUserAsync(state.User);
         Tenant.BusinessId = user?.BusinessID;
         Tenant.ActorAccountId = user?.Id;
         Tenant.ActorEmail = user?.Email;
