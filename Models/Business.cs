@@ -15,5 +15,6 @@ namespace Wellness_Center_Management_System_Class_Project.Models
         public bool HIPPAStatus { get; set; }
 
         public List<Location> Locations { get; set; } = new();
+        public int ReminderLeadHours { get; set; } = 24;
     }
 }

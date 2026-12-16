@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Wellness_Center_Management_System_Class_Project.Components;
 using Wellness_Center_Management_System_Class_Project.Data;
 using Wellness_Center_Management_System_Class_Project.Models;
+using Wellness_Center_Management_System_Class_Project.Services;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -11,6 +12,11 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 builder.Services.AddScoped<TenantContext>();
+builder.Services.AddScoped<BookingService>();
+builder.Services.AddScoped<BookingCancellationService>();
+builder.Services.AddSingleton<IMessageSender, ConsoleMessageSender>();
+builder.Services.AddScoped<CheckInService>();
+builder.Services.AddScoped<NotificationService>();
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(

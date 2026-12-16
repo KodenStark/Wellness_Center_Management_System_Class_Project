@@ -17,7 +17,7 @@ namespace Wellness_Center_Management_System_Class_Project.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.0")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -316,6 +316,9 @@ namespace Wellness_Center_Management_System_Class_Project.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<int>("ReminderLeadHours")
+                        .HasColumnType("int");
+
                     b.Property<bool>("SubscriptionActive")
                         .HasColumnType("bit");
 
@@ -330,6 +333,35 @@ namespace Wellness_Center_Management_System_Class_Project.Migrations
                     b.HasKey("BusinessID");
 
                     b.ToTable("Businesses");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.CheckIn", b =>
+                {
+                    b.Property<Guid>("CheckInId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CheckedInAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("CheckedInByAccountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("int");
+
+                    b.HasKey("CheckInId");
+
+                    b.HasIndex("BookingId")
+                        .IsUnique();
+
+                    b.ToTable("CheckIns");
                 });
 
             modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.ClassSession", b =>
@@ -466,6 +498,53 @@ namespace Wellness_Center_Management_System_Class_Project.Migrations
                     b.HasIndex("BusinessID");
 
                     b.ToTable("Locations");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.Message", b =>
+                {
+                    b.Property<Guid>("MessageId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Channel")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("RetryCount")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("SentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("MessageId");
+
+                    b.ToTable("Messages");
                 });
 
             modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.Resource", b =>
@@ -803,6 +882,17 @@ namespace Wellness_Center_Management_System_Class_Project.Migrations
                     b.Navigation("Provider");
 
                     b.Navigation("Service");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.CheckIn", b =>
+                {
+                    b.HasOne("Wellness_Center_Management_System_Class_Project.Models.Booking", "Booking")
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
                 });
 
             modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.ClassSession", b =>

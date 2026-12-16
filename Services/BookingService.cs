@@ -93,8 +93,14 @@ namespace Wellness_Center_Management_System_Class_Project.Services
             }
         }
 
-        private static bool IsDeadlock(Exception ex) =>
-            (ex is SqlException s && s.Number == 1205) ||
-            (ex.InnerException is SqlException inner && inner.Number == 1205);
+        private static bool IsDeadlock(Exception ex)
+        {
+            for (var e = ex; e is not null; e = e.InnerException)
+            {
+                if (e is SqlException { Number: 1205 })
+                    return true;
+            }
+            return false;
+        }
     }
 }
