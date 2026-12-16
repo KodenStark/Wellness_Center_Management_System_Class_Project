@@ -1,8 +1,487 @@
 @page "/inventory"
 @layout BusinessLayout
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = AppPolicies.ManagerLevel)]
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@inject AppDbContext Db
+@inject TenantContext Tenant
+
+<PageTitle>Inventory</PageTitle>
 
 <h3>Inventory</h3>
 
-@code {
+@if (_message is not null)
+{
+    <div class="alert alert-success">@_message</div>
+}
+@if (_error is not null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
 
+<div class="row mb-4">
+    <div class="col"><div class="card p-3"><strong>@Filtered.Count()</strong><div>Items</div></div></div>
+    <div class="col"><div class="card p-3"><strong>@Filtered.Sum(i => i.QuantityOnHand)</strong><div>Units in stock</div></div></div>
+    <div class="col"><div class="card p-3"><strong>@Money(Filtered.Sum(i => (long)i.QuantityOnHand * i.UnitCostCents))</strong><div>Total stock value</div></div></div>
+    <div class="col"><div class="card p-3"><strong class="text-warning">@Filtered.Count(IsLow)</strong><div>Low stock</div></div></div>
+    <div class="col"><div class="card p-3"><strong class="text-danger">@Filtered.Count(i => i.QuantityOnHand == 0)</strong><div>Out of stock</div></div></div>
+</div>
+
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <input class="form-control" placeholder="Search by name, SKU or supplier..."
+               @bind="_search" @bind:event="oninput" />
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="_location">
+            <option value="">All locations</option>
+            @foreach (var l in _locations)
+            {
+                <option value="@l.Name">@l.Name</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-3">
+        <select class="form-select" @bind="_category">
+            <option value="">All categories</option>
+            @foreach (var c in Categories)
+            {
+                <option value="@c">@c</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-2 d-flex align-items-center">
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="lowOnly" @bind="_lowOnly" />
+            <label class="form-check-label" for="lowOnly">Low / out only</label>
+        </div>
+    </div>
+</div>
+
+@* Shared by the edit row and the add form so category suggestions come from existing items *@
+<datalist id="inventory-categories">
+    @foreach (var c in Categories)
+    {
+        <option value="@c"></option>
+    }
+</datalist>
+
+@if (_loading)
+{
+    <p>Loading inventory...</p>
+}
+else if (!Filtered.Any())
+{
+    <p>No inventory items match.</p>
+}
+else
+{
+    <table class="table table-sm table-hover align-middle">
+        <thead>
+            <tr>
+                <th>Item</th>
+                <th>SKU</th>
+                <th>Category</th>
+                <th>Location</th>
+                <th class="text-end">In stock</th>
+                <th class="text-end">Reorder at</th>
+                <th class="text-end">Cost per unit</th>
+                <th class="text-end">Stock value</th>
+                <th>Supplier</th>
+                <th>Last restocked</th>
+                <th>Status</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var i in Filtered)
+            {
+                @if (_editingId == i.InventoryItemId && _edit is not null)
+                {
+                    @* Edit mode: the same columns, as inputs *@
+                    <tr class="table-active">
+                        <td>
+                            <input class="form-control form-control-sm mb-1" @bind="_edit.Name" placeholder="Name" />
+                            <input class="form-control form-control-sm" @bind="_edit.Description" placeholder="Description" />
+                        </td>
+                        <td><input class="form-control form-control-sm" @bind="_edit.Sku" /></td>
+                        <td><input class="form-control form-control-sm" @bind="_edit.Category" list="inventory-categories" /></td>
+                        <td>
+                            <select class="form-select form-select-sm" @bind="_edit.LocationId">
+                                @foreach (var l in _locations)
+                                {
+                                    <option value="@l.LocationID">@l.Name</option>
+                                }
+                            </select>
+                        </td>
+                        <td>
+                            <div class="input-group input-group-sm">
+                                <input type="number" min="0" class="form-control text-end" style="width: 5rem" @bind="_edit.QuantityOnHand" />
+                                <input class="form-control" style="width: 5rem" @bind="_edit.Unit" placeholder="unit" />
+                            </div>
+                        </td>
+                        <td><input type="number" min="0" class="form-control form-control-sm text-end" style="width: 5rem" @bind="_edit.ReorderLevel" /></td>
+                        <td>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text">$</span>
+                                <input type="number" min="0" step="0.01" class="form-control text-end" style="width: 6rem" @bind="_edit.UnitCost" />
+                            </div>
+                        </td>
+                        <td class="text-end">@Money(_edit.QuantityOnHand * ToCents(_edit.UnitCost))</td>
+                        <td><input class="form-control form-control-sm" @bind="_edit.Supplier" /></td>
+                        <td>@(i.LastRestockedUtc?.ToLocalTime().ToString("MMM d, yyyy") ?? "Never")</td>
+                        <td></td>
+                        <td class="text-nowrap">
+                            <button class="btn btn-sm btn-primary" @onclick="SaveEditAsync">Save</button>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="CancelEdit">Cancel</button>
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    <tr>
+                        <td>
+                            <strong>@i.Name</strong>
+                            @if (!string.IsNullOrWhiteSpace(i.Description))
+                            {
+                                <div class="small text-muted">@i.Description</div>
+                            }
+                        </td>
+                        <td>@i.Sku</td>
+                        <td>@i.Category</td>
+                        <td>@i.Location?.Name</td>
+                        <td class="text-end">@i.QuantityOnHand @i.Unit</td>
+                        <td class="text-end">@i.ReorderLevel</td>
+                        <td class="text-end">@Money(i.UnitCostCents)</td>
+                        <td class="text-end">@Money((long)i.QuantityOnHand * i.UnitCostCents)</td>
+                        <td>@i.Supplier</td>
+                        <td>@(i.LastRestockedUtc?.ToLocalTime().ToString("MMM d, yyyy") ?? "Never")</td>
+                        <td>
+                            @if (i.QuantityOnHand == 0)
+                            {
+                                <span class="badge bg-danger">Out of stock</span>
+                            }
+                            else if (IsLow(i))
+                            {
+                                <span class="badge bg-warning text-dark">Low stock</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success">In stock</span>
+                            }
+                        </td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => StartEdit(i)" disabled="@(_editingId is not null)">Edit</button>
+                        </td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+}
+
+<h5 class="mt-5">Add inventory item</h5>
+
+<EditForm Model="_new" OnValidSubmit="AddItemAsync" FormName="add-inventory-item" class="card p-3 mb-5">
+    <DataAnnotationsValidator />
+    <ValidationSummary class="text-danger" />
+
+    <div class="row g-3">
+        <div class="col-md-4">
+            <label class="form-label">Name</label>
+            <InputText class="form-control" @bind-Value="_new.Name" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">SKU</label>
+            <InputText class="form-control" @bind-Value="_new.Sku" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">Category</label>
+            <InputText class="form-control" @bind-Value="_new.Category" list="inventory-categories" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">Location</label>
+            <InputSelect class="form-select" @bind-Value="_new.LocationId">
+                <option value="">Choose a location...</option>
+                @foreach (var l in _locations)
+                {
+                    <option value="@l.LocationID">@l.Name</option>
+                }
+            </InputSelect>
+        </div>
+
+        <div class="col-md-2">
+            <label class="form-label">Quantity in stock</label>
+            <InputNumber class="form-control" @bind-Value="_new.QuantityOnHand" min="0" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Unit</label>
+            <InputText class="form-control" @bind-Value="_new.Unit" placeholder="bottle, box, each..." />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Reorder at</label>
+            <InputNumber class="form-control" @bind-Value="_new.ReorderLevel" min="0" />
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">Cost per unit</label>
+            <div class="input-group">
+                <span class="input-group-text">$</span>
+                <InputNumber class="form-control" @bind-Value="_new.UnitCost" min="0" step="0.01" />
+            </div>
+        </div>
+        <div class="col-md-4">
+            <label class="form-label">Supplier</label>
+            <InputText class="form-control" @bind-Value="_new.Supplier" />
+        </div>
+
+        <div class="col-12">
+            <label class="form-label">Description</label>
+            <InputTextArea class="form-control" rows="2" @bind-Value="_new.Description" />
+        </div>
+    </div>
+
+    <div class="mt-3">
+        <button type="submit" class="btn btn-primary">Add item</button>
+    </div>
+</EditForm>
+
+@code {
+    private static readonly CultureInfo Usd = CultureInfo.GetCultureInfo("en-US");
+
+    private List<InventoryItem> _items = new();
+    private List<Location> _locations = new();
+    private bool _loading = true;
+    private string? _message;
+    private string? _error;
+
+    // Filters
+    private string _search = "";
+    private string _location = "";
+    private string _category = "";
+    private bool _lowOnly;
+
+    // Editing: one row at a time. Changes go into _edit and only reach the item on Save.
+    private Guid? _editingId;
+    private ItemForm? _edit;
+
+    // Add form
+    private ItemForm _new = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The tenant query filter limits both lists to the signed-in user's business.
+        _locations = await Db.Locations
+            .Where(l => l.IsActive)
+            .OrderBy(l => l.Name)
+            .ToListAsync();
+
+        await LoadItemsAsync();
+        _loading = false;
+    }
+
+    private async Task LoadItemsAsync()
+    {
+        _items = await Db.InventoryItems
+            .Include(i => i.Location)
+            .Where(i => i.IsActive)
+            .OrderBy(i => i.Location!.Name)
+            .ThenBy(i => i.Category)
+            .ThenBy(i => i.Name)
+            .ToListAsync();
+    }
+
+    // ---------- Editing ----------
+
+    private void StartEdit(InventoryItem item)
+    {
+        ClearAlerts();
+        _editingId = item.InventoryItemId;
+        _edit = ItemForm.From(item);
+    }
+
+    private void CancelEdit()
+    {
+        _editingId = null;
+        _edit = null;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        ClearAlerts();
+        if (_edit is null || _editingId is null)
+            return;
+
+        if (!IsValid(_edit, out var problem))
+        {
+            _error = problem;
+            return;
+        }
+
+        var item = _items.First(i => i.InventoryItemId == _editingId);
+
+        // A quantity increase counts as a restock.
+        if (_edit.QuantityOnHand > item.QuantityOnHand)
+            item.LastRestockedUtc = DateTime.UtcNow;
+
+        _edit.ApplyTo(item);
+
+        try
+        {
+            await Db.SaveChangesAsync();
+            _message = $"Saved changes to {item.Name}.";
+            CancelEdit();
+            await LoadItemsAsync();   // re-sorts, and picks up a changed location
+        }
+        catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException)
+        {
+            // Put the item back the way the database has it, and keep the row open so nothing typed is lost.
+            await Db.Entry(item).ReloadAsync();
+            _error = $"Could not save {item.Name}: {ex.GetBaseException().Message}";
+        }
+    }
+
+    // ---------- Adding ----------
+
+    private async Task AddItemAsync()
+    {
+        ClearAlerts();
+
+        if (Tenant.BusinessId is not Guid businessId)
+        {
+            _error = "Your account isn't linked to a business, so items can't be added.";
+            return;
+        }
+
+        if (!IsValid(_new, out var problem))
+        {
+            _error = problem;
+            return;
+        }
+
+        var item = new InventoryItem
+        {
+            InventoryItemId = Guid.NewGuid(),
+            BusinessId = businessId,
+            IsActive = true,
+            LastRestockedUtc = _new.QuantityOnHand > 0 ? DateTime.UtcNow : null
+        };
+        _new.ApplyTo(item);
+
+        Db.InventoryItems.Add(item);
+        try
+        {
+            await Db.SaveChangesAsync();
+            _message = $"Added {item.Name}.";
+            _new = new ItemForm();
+            await LoadItemsAsync();
+        }
+        catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException)
+        {
+            // Stop tracking the failed item so it isn't retried on the next save.
+            Db.Entry(item).State = EntityState.Detached;
+            _error = $"Could not add {item.Name}: {ex.GetBaseException().Message}";
+        }
+    }
+
+    // ---------- Helpers ----------
+
+    // Runs the [Required]/[Range]/[MaxLength] rules on ItemForm, plus a check that the location belongs to this business.
+    private bool IsValid(ItemForm form, out string? problem)
+    {
+        var results = new List<ValidationResult>();
+        if (!Validator.TryValidateObject(form, new ValidationContext(form), results, validateAllProperties: true))
+        {
+            problem = string.Join(" ", results.Select(r => r.ErrorMessage));
+            return false;
+        }
+        if (!_locations.Any(l => l.LocationID == form.LocationId))
+        {
+            problem = "Choose one of your locations.";
+            return false;
+        }
+        problem = null;
+        return true;
+    }
+
+    private void ClearAlerts()
+    {
+        _message = null;
+        _error = null;
+    }
+
+    private IEnumerable<string> Categories => _items.Select(i => i.Category).Distinct().OrderBy(c => c);
+
+    // The table, totals and counts all use the same filtered list.
+    private IEnumerable<InventoryItem> Filtered => _items.Where(i =>
+        (_location == "" || i.Location?.Name == _location) &&
+        (_category == "" || i.Category == _category) &&
+        (!_lowOnly || IsLow(i)) &&
+        (_search == "" ||
+            i.Name.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            (i.Sku?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (i.Supplier?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false)));
+
+    // Out of stock counts as low too.
+    private static bool IsLow(InventoryItem i) => i.QuantityOnHand <= i.ReorderLevel;
+
+    private static long ToCents(decimal dollars) => (long)Math.Round(dollars * 100m, MidpointRounding.AwayFromZero);
+
+    private static string Money(long cents) => (cents / 100m).ToString("C", Usd);
+
+    // What the add form and edit row work with. Cost is in dollars here and stored as cents.
+    private class ItemForm
+    {
+        [Required, MaxLength(100)] public string Name { get; set; } = "";
+        [MaxLength(50)] public string? Sku { get; set; }
+        [Required, MaxLength(50)] public string Category { get; set; } = "";
+        [MaxLength(500)] public string? Description { get; set; }
+        [MaxLength(100)] public string? Supplier { get; set; }
+        [Required, MaxLength(20)] public string Unit { get; set; } = "each";
+
+        [Required(ErrorMessage = "Choose a location.")]
+        public Guid? LocationId { get; set; }
+
+        [Range(0, 1_000_000, ErrorMessage = "Quantity can't be negative.")]
+        public int QuantityOnHand { get; set; }
+
+        [Range(0, 1_000_000, ErrorMessage = "Reorder level can't be negative.")]
+        public int ReorderLevel { get; set; }
+
+        [Range(typeof(decimal), "0", "1000000", ErrorMessage = "Cost per unit must be between $0 and $1,000,000.")]
+        public decimal UnitCost { get; set; }
+
+        public static ItemForm From(InventoryItem i) => new()
+        {
+            Name = i.Name,
+            Sku = i.Sku,
+            Category = i.Category,
+            Description = i.Description,
+            Supplier = i.Supplier,
+            Unit = i.Unit,
+            LocationId = i.LocationId,
+            QuantityOnHand = i.QuantityOnHand,
+            ReorderLevel = i.ReorderLevel,
+            UnitCost = i.UnitCostCents / 100m
+        };
+
+        public void ApplyTo(InventoryItem i)
+        {
+            i.Name = Name.Trim();
+            i.Sku = Blank(Sku);
+            i.Category = Category.Trim();
+            i.Description = Blank(Description);
+            i.Supplier = Blank(Supplier);
+            i.Unit = Unit.Trim();
+            i.LocationId = LocationId!.Value;
+            i.QuantityOnHand = QuantityOnHand;
+            i.ReorderLevel = ReorderLevel;
+            i.UnitCostCents = ToCents(UnitCost);
+        }
+
+        private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    }
 }

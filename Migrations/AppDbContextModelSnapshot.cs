@@ -461,6 +461,69 @@ namespace Wellness_Center_Management_System_Class_Project.Migrations
                     b.ToTable("Clients");
                 });
 
+            modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.InventoryItem", b =>
+                {
+                    b.Property<Guid>("InventoryItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("LastRestockedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("LocationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("QuantityOnHand")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ReorderLevel")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Sku")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Supplier")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<long>("UnitCostCents")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("InventoryItemId");
+
+                    b.HasIndex("BusinessId");
+
+                    b.HasIndex("LocationId");
+
+                    b.ToTable("InventoryItems");
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.Location", b =>
                 {
                     b.Property<Guid>("LocationID")
@@ -956,6 +1019,25 @@ namespace Wellness_Center_Management_System_Class_Project.Migrations
                     b.Navigation("Account");
 
                     b.Navigation("Business");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.InventoryItem", b =>
+                {
+                    b.HasOne("Wellness_Center_Management_System_Class_Project.Models.Business", "Business")
+                        .WithMany()
+                        .HasForeignKey("BusinessId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Wellness_Center_Management_System_Class_Project.Models.Location", "Location")
+                        .WithMany()
+                        .HasForeignKey("LocationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Business");
+
+                    b.Navigation("Location");
                 });
 
             modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.Location", b =>
