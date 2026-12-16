@@ -7,7 +7,8 @@ namespace Wellness_Center_Management_System_Class_Project.Services
     public record RegistrationRequest(
         string LegalName, string DisplayName, string TimeZone,
         string LocationName, string Address, string Hours,
-        string FirstName, string LastName, string Email, string Password);
+        string FirstName, string LastName, string Email, string Password,
+        Enums.UserRole Role);
 
     public class RegistrationException : Exception
     {
@@ -16,6 +17,17 @@ namespace Wellness_Center_Management_System_Class_Project.Services
 
     public class BusinessRegistrationService
     {
+        // Positions a person can register as. Clients don't create businesses, so Client is not listed.
+        private static readonly Enums.UserRole[] AllowedRoles =
+        {
+            Enums.UserRole.Owner,
+            Enums.UserRole.Manager,
+            Enums.UserRole.RegionalManager,
+            Enums.UserRole.SupportStaff,
+            Enums.UserRole.ServiceProvider,
+            Enums.UserRole.IndependentContractor
+        };
+
         private readonly AppDbContext _db;
         private readonly UserManager<UserAccount> _users;
         private readonly TenantContext _tenant;
@@ -33,6 +45,9 @@ namespace Wellness_Center_Management_System_Class_Project.Services
             if (required.Any(string.IsNullOrWhiteSpace))
                 throw new RegistrationException("Please fill in every required field.");
 
+            if (!AllowedRoles.Contains(r.Role))
+                throw new RegistrationException("Choose your position from the list.");
+
             try
             {
                 TimeZoneInfo.FindSystemTimeZoneById(r.TimeZone);
@@ -45,17 +60,17 @@ namespace Wellness_Center_Management_System_Class_Project.Services
             if (await _users.FindByEmailAsync(r.Email) is not null)
                 throw new RegistrationException("An account with that email already exists.");
 
-            // The owner is created first, so a weak password fails before any business is saved.
-            var owner = new UserAccount
+            // The account is created first, so a weak password fails before any business is saved.
+            var account = new UserAccount
             {
                 UserName = r.Email,
                 Email = r.Email,
                 FirstName = r.FirstName,
                 LastName = r.LastName,
-                Role = Enums.UserRole.Owner
+                Role = r.Role
             };
 
-            var created = await _users.CreateAsync(owner, r.Password);
+            var created = await _users.CreateAsync(account, r.Password);
             if (!created.Succeeded)
                 throw new RegistrationException(string.Join(" ", created.Errors.Select(e => e.Description)));
 
@@ -85,10 +100,10 @@ namespace Wellness_Center_Management_System_Class_Project.Services
             });
             await _db.SaveChangesAsync();
 
-            owner.BusinessID = business.BusinessID;
-            await _users.UpdateAsync(owner);
+            account.BusinessID = business.BusinessID;
+            await _users.UpdateAsync(account);
 
-            return owner;
+            return account;
         }
     }
 }
