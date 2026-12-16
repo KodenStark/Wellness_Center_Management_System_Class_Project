@@ -15,16 +15,19 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 builder.Services.AddScoped<TenantContext>();
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, TenantCircuitHandler>();
 builder.Services.AddScoped<BookingService>();
 builder.Services.AddScoped<BookingCancellationService>();
 builder.Services.AddSingleton<IMessageSender, ConsoleMessageSender>();
 builder.Services.AddScoped<CheckInService>();
 builder.Services.AddScoped<NotificationService>();
 builder.Services.AddScoped<IClaimsTransformation, RoleClaimsTransformation>();
+builder.Services.AddScoped<BusinessRegistrationService>();
+builder.Services.AddScoped<BusinessSettingsService>();
 
-builder.Services.AddDbContext<AppDbContext>(options =>
+builder.Services.AddDbContextFactory<AppDbContext>(options =>
     options.UseSqlServer(
-        builder.Configuration.GetConnectionString("WmsDb")));
+        builder.Configuration.GetConnectionString("WmsDb")), ServiceLifetime.Scoped);
 
 builder.Services.AddIdentity<UserAccount, IdentityRole<Guid>>(options =>
 {
@@ -153,5 +156,41 @@ if (app.Environment.IsDevelopment())
         await users.CreateAsync(testUser, "Password123!");
     }
 }
+
+app.MapPost("/account/register", async (HttpContext http, BusinessRegistrationService registration, SignInManager<UserAccount> signIn) =>
+{
+    var form = await http.Request.ReadFormAsync();
+    string Field(string name) => form[name].ToString().Trim();
+
+    try
+    {
+        var owner = await registration.RegisterAsync(new RegistrationRequest(
+            LegalName: Field("legalName"),
+            DisplayName: Field("displayName"),
+            TimeZone: Field("timeZone"),
+            LocationName: Field("locationName"),
+            Address: Field("address"),
+            Hours: Field("hours"),
+            FirstName: Field("firstName"),
+            LastName: Field("lastName"),
+            Email: Field("email"),
+            Password: form["password"].ToString()));
+
+        await signIn.SignInAsync(owner, isPersistent: false);
+
+        // Owners are privileged, so MFA setup comes next (SEC-03).
+        return Results.Redirect("/mfa/setup");
+    }
+    catch (RegistrationException ex)
+    {
+        return Results.Redirect($"/business/register?error={Uri.EscapeDataString(ex.Message)}");
+    }
+});
+
+app.MapPost("/account/logout", async (SignInManager<UserAccount> signIn) =>
+{
+    await signIn.SignOutAsync();
+    return Results.Redirect("/login");
+});
 
 app.Run();

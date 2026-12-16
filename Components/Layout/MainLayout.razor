@@ -3,6 +3,7 @@
 @using Microsoft.AspNetCore.Identity
 @using Wellness_Center_Management_System_Class_Project.Data
 @using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Security
 @inject TenantContext Tenant
 @inject AuthenticationStateProvider AuthProvider
 @inject IServiceScopeFactory ScopeFactory
@@ -27,12 +28,8 @@
     protected override async Task OnInitializedAsync()
     {
         var state = await AuthProvider.GetAuthenticationStateAsync();
-        // Own scope = own DbContext/connection, so this lookup can't overlap with the page's queries on the circuit's context.
-        using var scope = ScopeFactory.CreateScope();
-        var users = scope.ServiceProvider.GetRequiredService<UserManager<UserAccount>>();
-        var user = await users.GetUserAsync(state.User);
-        Tenant.BusinessId = user?.BusinessID;
-        Tenant.ActorAccountId = user?.Id;
-        Tenant.ActorEmail = user?.Email;
+        // Covers the prerender request scope; the circuit scope is filled earlier by TenantCircuitHandler.
+        if (Tenant.BusinessId is null)
+            await TenantLoader.LoadAsync(ScopeFactory, state.User, Tenant);
     }
 }

@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Identity;
+using System.ComponentModel.DataAnnotations;
 using static Wellness_Center_Management_System_Class_Project.Models.Enums;
 
 namespace Wellness_Center_Management_System_Class_Project.Models
@@ -12,5 +13,7 @@ namespace Wellness_Center_Management_System_Class_Project.Models
         public DateTime? LastSignIn { get; set; }
         public Guid? GuardianAccountID { get; set; }
         public UserAccount? Guardian { get; set; }
+        [MaxLength(100)] public string FirstName { get; set; } = string.Empty;
+        [MaxLength(100)] public string LastName { get; set; } = string.Empty;
     }
 }
