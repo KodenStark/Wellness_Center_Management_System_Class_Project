@@ -5,7 +5,7 @@
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Identity
 @using Wellness_Center_Management_System_Class_Project.Models
-@inject UserManager<UserAccount> Users
+@inherits OwningComponentBase<UserManager<UserAccount>>
 @inject AuthenticationStateProvider AuthProvider
 @inject NavigationManager Nav
 
@@ -29,6 +29,7 @@
 }
 
 @code {
+    private UserManager<UserAccount> Users => Service;
     private UserAccount? user;
     private string? secretKey;
     private string? code;

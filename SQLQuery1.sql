@@ -1,0 +1,1 @@
+﻿UPDATE AspNetUsers SET Role = 0 WHERE Email = 'test@wms.local';
