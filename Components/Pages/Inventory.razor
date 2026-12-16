@@ -4,11 +4,14 @@
 @attribute [Authorize(Policy = AppPolicies.ManagerLevel)]
 @using System.ComponentModel.DataAnnotations
 @using System.Globalization
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
 @using Wellness_Center_Management_System_Class_Project.Data
 @using Wellness_Center_Management_System_Class_Project.Models
 @inject AppDbContext Db
 @inject TenantContext Tenant
+@inject AuthenticationStateProvider AuthProvider
+@inject IServiceScopeFactory ScopeFactory
 
 <PageTitle>Inventory</PageTitle>
 
@@ -273,6 +276,8 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        await EnsureTenantAsync();
+
         // The tenant query filter limits both lists to the signed-in user's business.
         _locations = await Db.Locations
             .Where(l => l.IsActive)
@@ -483,5 +488,15 @@ else
         }
 
         private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    }
+
+    // While the page is first rendered on the server, MainLayout may still be loading the tenant, so load it here if it's missing.
+    // Once the page is interactive, TenantCircuitHandler has already filled it and this does nothing.
+    private async Task EnsureTenantAsync()
+    {
+        if (Tenant.BusinessId is not null)
+            return;
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        await TenantLoader.LoadAsync(ScopeFactory, state.User, Tenant);
     }
 }
