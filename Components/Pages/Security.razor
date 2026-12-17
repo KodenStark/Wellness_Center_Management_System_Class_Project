@@ -1,7 +1,7 @@
-﻿@page "/security"
+@page "/security"
 @layout BusinessLayout
 @rendermode InteractiveServer
-@attribute [Authorize(Policy = AppPolicies.ManagerLevel)]
+@attribute [Authorize(Policy = AppPolicies.ViewSecurity)]
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Identity

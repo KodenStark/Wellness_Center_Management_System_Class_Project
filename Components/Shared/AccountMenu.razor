@@ -66,12 +66,18 @@ else
         if (state.User.Identity?.IsAuthenticated != true)
             return;
 
-        _user = await Users.GetUserAsync(state.User);
+        // This menu loads at the same time as the page. UserManager uses the page's shared AppDbContext, so looking the
+        // user up through it can collide with the page's own queries ("A second operation was started on this context").
+        // GetUserId only reads the sign-in cookie's claims; the lookup itself uses this component's own context.
+        if (!Guid.TryParse(Users.GetUserId(state.User), out var userId))
+            return;
+
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
         if (_user is null)
             return;
 
         _initials = Initial(_user.FirstName) + Initial(_user.LastName);
-        await using var db = await DbFactory.CreateDbContextAsync();
         _business = await db.Businesses.FirstOrDefaultAsync();
         _location = await db.Locations.OrderBy(l => l.Name).FirstOrDefaultAsync();
     }

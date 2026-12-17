@@ -1,8 +1,233 @@
 @page "/payments"
 @layout BusinessLayout
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = AppPolicies.ViewPayments)]
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Services
+@using static Wellness_Center_Management_System_Class_Project.Models.Enums
+@inject AppDbContext Db
+@inject TenantContext Tenant
+@inject AuthenticationStateProvider AuthProvider
+@inject IServiceScopeFactory ScopeFactory
+
+<PageTitle>Payments</PageTitle>
 
 <h3>Payments</h3>
+@if (_businessName is not null)
+{
+    <p class="text-muted">@_businessName</p>
+}
+
+@if (_loading)
+{
+    <p>Loading...</p>
+}
+else if (Tenant.BusinessId is null)
+{
+    <div class="alert alert-warning">Your account isn't linked to a business, so there are no payments to show.</div>
+}
+else
+{
+    <div class="d-flex align-items-end gap-3 mt-3 mb-3">
+        <h5 class="mb-0">Invoices and earnings</h5>
+        <div>
+            <label class="form-label small mb-0">Month</label>
+            <input type="month" class="form-control form-control-sm" @bind="_month" @bind:format="yyyy-MM" />
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col"><div class="card p-3"><strong>@MonthInvoices.Count</strong><div>Invoices</div></div></div>
+        <div class="col">
+            <div class="card p-3">
+                <strong>@BusinessClock.Money(MonthTotal)</strong>
+                <div>Money earned</div>
+                <div class="small @(ChangeClass)">@ChangeText</div>
+            </div>
+        </div>
+        <div class="col"><div class="card p-3"><strong>@BusinessClock.Money(MonthInvoices.Count == 0 ? 0 : MonthTotal / MonthInvoices.Count)</strong><div>Average invoice</div></div></div>
+        <div class="col"><div class="card p-3"><strong>@MonthInvoices.Select(i => i.Booking.ClientId).Distinct().Count()</strong><div>Clients billed</div></div></div>
+        <div class="col">
+            <div class="card p-3">
+                <strong>@BusinessClock.Money(MonthInvoices.Where(i => i.Kind != ServiceKind).Sum(i => i.AmountCents))</strong>
+                <div>From no-show / late fees</div>
+            </div>
+        </div>
+    </div>
+
+    @if (MonthInvoices.Count == 0)
+    {
+        <p>No invoices for @_month.ToString("MMMM yyyy").</p>
+    }
+    else
+    {
+        <h6>Earnings by service</h6>
+        <table class="table table-sm w-auto">
+            <thead>
+                <tr>
+                    <th>Service</th>
+                    <th class="text-end">Invoices</th>
+                    <th class="text-end">Earned</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var g in MonthInvoices.GroupBy(i => i.Booking.Service?.Name ?? "Unknown").OrderByDescending(g => g.Sum(i => i.AmountCents)))
+                {
+                    <tr>
+                        <td>@g.Key</td>
+                        <td class="text-end">@g.Count()</td>
+                        <td class="text-end">@BusinessClock.Money(g.Sum(i => i.AmountCents))</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <h6 class="mt-4">Invoices in @_month.ToString("MMMM yyyy")</h6>
+        <table class="table table-sm">
+            <thead>
+                <tr>
+                    <th>Invoice</th>
+                    <th>Date</th>
+                    <th>Client</th>
+                    <th>Service</th>
+                    <th>For</th>
+                    <th class="text-end">Amount</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var i in MonthInvoices.OrderByDescending(i => i.LocalDate))
+                {
+                    <tr>
+                        <td class="font-monospace">@i.Number</td>
+                        <td>@i.LocalDate.ToString("MMM d, yyyy")</td>
+                        <td>@i.Booking.Client?.FirstName @i.Booking.Client?.LastName</td>
+                        <td>@i.Booking.Service?.Name</td>
+                        <td>@i.Kind</td>
+                        <td class="text-end">@BusinessClock.Money(i.AmountCents)</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th colspan="5">Total</th>
+                    <th class="text-end">@BusinessClock.Money(MonthTotal)</th>
+                </tr>
+            </tfoot>
+        </table>
+    }
+
+    <p class="small text-muted">
+        Invoices are worked out from bookings: a completed or checked-in booking is billed at the service price,
+        and a no-show or late cancellation is billed the service's no-show fee. Deposits aren't counted separately.
+    </p>
+}
 
 @code {
+    private const string ServiceKind = "Service";
+    private const string NoShowKind = "No-show fee";
+    private const string LateCancelKind = "Late cancellation fee";
 
+    private bool _loading = true;
+    private string? _businessName;
+    private List<Invoice> _invoices = new();
+    private DateTime _month = new(BusinessClock.TodayLocal().Year, BusinessClock.TodayLocal().Month, 1);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await EnsureTenantAsync();
+
+        // Tenant is filled from the signed-in account, so everything below is for that user's business.
+        if (Tenant.BusinessId is not Guid businessId)
+        {
+            _loading = false;
+            return;
+        }
+
+        _businessName = (await Db.Businesses.FirstOrDefaultAsync(b => b.BusinessID == businessId))?.DisplayName;
+
+        // The query filter already limits this to the business; the explicit BusinessId checks are a second guard.
+        var bookings = await Db.Bookings
+            .Include(b => b.Client)
+            .Include(b => b.Service)
+            .Where(b => b.BusinessId == businessId && b.Service!.BusinessId == businessId)
+            .ToListAsync();
+
+        // BookingCancellationService writes "BookingCancelledLate" to the audit log, with the booking ID as ObjectId.
+        var lateCancelIds = (await Db.AuditLogEntries
+                .Where(a => a.Action == "BookingCancelledLate" && a.ObjectId != null)
+                .Select(a => a.ObjectId!.Value)
+                .ToListAsync())
+            .ToHashSet();
+
+        _invoices = bookings
+            .Select(b => ToInvoice(b, lateCancelIds))
+            .Where(i => i is not null)
+            .Select(i => i!)
+            .ToList();
+
+        _loading = false;
+    }
+
+    // Turns a booking into an invoice, or null if nothing is billed for it (upcoming, or cancelled in time).
+    private static Invoice? ToInvoice(Booking b, HashSet<Guid> lateCancelIds)
+    {
+        var fee = b.Service?.NoShowFeeCents;
+
+        (string Kind, long Cents)? bill = b.Status switch
+        {
+            BookingStatus.Completed or BookingStatus.CheckedIn => (ServiceKind, b.Service?.PriceCents ?? 0),
+            BookingStatus.NoShow when fee is not null => (NoShowKind, fee.Value),
+            BookingStatus.Cancelled when fee is not null && lateCancelIds.Contains(b.BookingId) => (LateCancelKind, fee.Value),
+            _ => null
+        };
+
+        if (bill is null)
+            return null;
+
+        return new Invoice(
+            "INV-" + b.BookingId.ToString("N")[..8].ToUpperInvariant(),
+            b,
+            bill.Value.Kind,
+            bill.Value.Cents,
+            BusinessClock.ToLocal(b.StartUtc));
+    }
+
+    // Invoices are grouped by the appointment date in the business's local time.
+    private List<Invoice> InvoicesIn(DateTime month) => _invoices
+        .Where(i => i.LocalDate.Year == month.Year && i.LocalDate.Month == month.Month)
+        .ToList();
+
+    private List<Invoice> MonthInvoices => InvoicesIn(_month);
+    private long MonthTotal => MonthInvoices.Sum(i => i.AmountCents);
+    private long PreviousMonthTotal => InvoicesIn(_month.AddMonths(-1)).Sum(i => i.AmountCents);
+
+    private string ChangeText
+    {
+        get
+        {
+            var prev = PreviousMonthTotal;
+            var label = _month.AddMonths(-1).ToString("MMMM");
+            if (prev == 0)
+                return MonthTotal == 0 ? $"Same as {label}" : $"Nothing earned in {label}";
+            var pct = (MonthTotal - prev) * 100m / prev;
+            return $"{(pct >= 0 ? "Up" : "Down")} {Math.Abs(pct):0}% from {label}";
+        }
+    }
+
+    private string ChangeClass => MonthTotal >= PreviousMonthTotal ? "text-success" : "text-danger";
+
+    private record Invoice(string Number, Booking Booking, string Kind, long AmountCents, DateTime LocalDate);
+
+    // While the page is first rendered on the server, MainLayout may still be loading the tenant, so load it here if it's missing.
+    // Once the page is interactive, TenantCircuitHandler has already filled it and this does nothing.
+    private async Task EnsureTenantAsync()
+    {
+        if (Tenant.BusinessId is not null)
+            return;
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        await TenantLoader.LoadAsync(ScopeFactory, state.User, Tenant);
+    }
 }

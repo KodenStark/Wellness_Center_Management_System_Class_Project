@@ -26,8 +26,16 @@ namespace Wellness_Center_Management_System_Class_Project.Data
             var owner = await EnsureAccountAsync(users, "test@wms.local", "Test", "Owner", UserRole.Owner, null);
 
             // Query filters hide every row when no business is set, so check without them.
-            if (await db.Businesses.IgnoreQueryFilters().AnyAsync(b => b.LegalName == DemoLegalName))
+            var existing = await db.Businesses.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.LegalName == DemoLegalName);
+            if (existing is not null)
+            {
+                // The demo business was seeded before inventory existed, so add inventory on its own if it's missing.
+                tenant.BusinessId = existing.BusinessID;
+                tenant.ActorAccountId = owner.Id;
+                tenant.ActorEmail = owner.Email;
+                await SeedInventoryAsync(db, existing);
                 return;
+            }
 
             // Step 1: the business. Adding a business works before a tenant is set, the same as registration.
             var business = new Business
@@ -181,6 +189,46 @@ namespace Wellness_Center_Management_System_Class_Project.Data
             });
 
             await db.SaveChangesAsync();
+
+            // Step 12: inventory for both locations.
+            await SeedInventoryAsync(db, business);
+        }
+
+        // Adds supplies and retail stock to the Downtown and Westside locations.
+        // Skips if the business already has inventory, so it is safe to run on every start.
+        // Some items are deliberately low or out of stock so the inventory page shows those states.
+        private static async Task SeedInventoryAsync(AppDbContext db, Business business)
+        {
+            if (await db.InventoryItems.AnyAsync())
+                return;
+
+            var locations = await db.Locations.ToListAsync();
+            var downtown = locations.FirstOrDefault(l => l.Name == "Downtown");
+            var westside = locations.FirstOrDefault(l => l.Name == "Westside");
+            if (downtown is null || westside is null)
+                return;
+
+            var now = DateTime.UtcNow;
+
+            db.InventoryItems.AddRange(
+                // Downtown
+                NewInventoryItem(business, downtown, "Unscented Massage Oil", "MSG-OIL-01", "Massage Supplies", "bottle", 18, 6, 1299, "Bodywork Supply Co.", now.AddDays(-12), "1 gallon pump bottle, hypoallergenic."),
+                NewInventoryItem(business, downtown, "Massage Table Sheets", "MSG-SHT-01", "Linens", "set", 40, 15, 1850, "Spa Linen Direct", now.AddDays(-30), "Flannel fitted sheet and face cradle cover."),
+                NewInventoryItem(business, downtown, "Hand Towels", "LIN-TWL-01", "Linens", "dozen", 4, 5, 2400, "Spa Linen Direct", now.AddDays(-45), "White cotton, 16 x 27 in."),
+                NewInventoryItem(business, downtown, "Lavender Essential Oil", "AROMA-LAV", "Aromatherapy", "bottle", 0, 3, 1575, "Pure Botanicals", now.AddDays(-60), "15 ml, used in Swedish massage add-on."),
+                NewInventoryItem(business, downtown, "Resistance Bands (Set of 5)", "FIT-BND-05", "Fitness Equipment", "set", 12, 4, 2299, "FitGear Wholesale", now.AddDays(-20), "Light to extra heavy."),
+                NewInventoryItem(business, downtown, "Surface Disinfectant Wipes", "CLN-WIP-01", "Cleaning", "canister", 9, 10, 749, "CleanPro Supply", now.AddDays(-7), "Hospital-grade, 160 wipes."),
+                NewInventoryItem(business, downtown, "Protein Bars", "RET-BAR-01", "Retail", "box", 22, 8, 1999, "NutriSnack Distributors", now.AddDays(-5), "Box of 12, sold at front desk."),
+
+                // Westside
+                NewInventoryItem(business, westside, "Yoga Mats", "YOGA-MAT-01", "Fitness Equipment", "each", 25, 10, 2850, "FitGear Wholesale", now.AddDays(-90), "6 mm, non-slip, loaner mats for class."),
+                NewInventoryItem(business, westside, "Yoga Blocks", "YOGA-BLK-01", "Fitness Equipment", "pair", 3, 8, 1400, "FitGear Wholesale", now.AddDays(-90), "Cork, 9 x 6 x 4 in."),
+                NewInventoryItem(business, westside, "Unscented Massage Oil", "MSG-OIL-01", "Massage Supplies", "bottle", 2, 4, 1299, "Bodywork Supply Co.", now.AddDays(-40), "1 gallon pump bottle, hypoallergenic."),
+                NewInventoryItem(business, westside, "Eucalyptus Essential Oil", "AROMA-EUC", "Aromatherapy", "bottle", 7, 3, 1450, "Pure Botanicals", now.AddDays(-15), "15 ml."),
+                NewInventoryItem(business, westside, "Branded Water Bottles", "RET-BTL-01", "Retail", "each", 36, 10, 650, "PromoPrint Inc.", now.AddDays(-25), "24 oz, Prairie Wellness logo."),
+                NewInventoryItem(business, westside, "Mat Cleaner Spray", "CLN-MAT-01", "Cleaning", "bottle", 0, 4, 899, "CleanPro Supply", now.AddDays(-50), "Natural tea tree formula."));
+
+            await db.SaveChangesAsync();
         }
 
         // Creates a login if it doesn't exist. Identity hashes the password for us.
@@ -309,6 +357,25 @@ namespace Wellness_Center_Management_System_Class_Project.Data
             CheckedInAtUtc = at,
             CheckedInByAccountId = byAccount,
             Source = source
+        };
+
+        private static InventoryItem NewInventoryItem(Business business, Location location, string name, string sku, string category, string unit,
+            int onHand, int reorderLevel, long unitCostCents, string supplier, DateTime lastRestocked, string description) => new()
+        {
+            InventoryItemId = Guid.NewGuid(),
+            BusinessId = business.BusinessID,
+            LocationId = location.LocationID,
+            Name = name,
+            Sku = sku,
+            Category = category,
+            Description = description,
+            Supplier = supplier,
+            Unit = unit,
+            QuantityOnHand = onHand,
+            ReorderLevel = reorderLevel,
+            UnitCostCents = unitCostCents,
+            LastRestockedUtc = lastRestocked,
+            IsActive = true
         };
 
         private static Message NewMessage(Business business, Client client, Booking booking, MessageChannel channel, MessageKind kind,

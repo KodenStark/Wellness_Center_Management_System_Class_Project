@@ -1,7 +1,7 @@
-﻿@page "/scheduling"
+@page "/scheduling"
 @layout BusinessLayout
 @rendermode InteractiveServer
-@attribute [Authorize(Policy = AppPolicies.FrontDeskLevel)]
+@attribute [Authorize(Policy = AppPolicies.ViewScheduling)]
 @using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.EntityFrameworkCore
