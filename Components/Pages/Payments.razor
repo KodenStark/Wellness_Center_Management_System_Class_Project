@@ -1,7 +1,7 @@
 @page "/payments"
 @layout BusinessLayout
 @rendermode InteractiveServer
-@attribute [Authorize(Policy = AppPolicies.ManagerLevel)]
+@attribute [Authorize(Policy = AppPolicies.ViewPayments)]
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
 @using Wellness_Center_Management_System_Class_Project.Data

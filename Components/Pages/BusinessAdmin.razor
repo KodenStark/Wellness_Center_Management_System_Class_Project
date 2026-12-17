@@ -1,8 +1,433 @@
 @page "/business-admin"
 @layout BusinessLayout
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = AppPolicies.ViewStaffing)]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Services
+@using static Wellness_Center_Management_System_Class_Project.Models.Enums
+@inject AppDbContext Db
+@inject TenantContext Tenant
+@inject AuthenticationStateProvider AuthProvider
+@inject IServiceScopeFactory ScopeFactory
+@inject BusinessRegistrationService Registration
 
-<h3>BusinessAdmin</h3>
+<PageTitle>Staffing</PageTitle>
+
+<h3>Staffing</h3>
+@if (_businessName is not null)
+{
+    <p class="text-muted">@_businessName</p>
+}
+
+@if (_message is not null)
+{
+    <div class="alert alert-success">@_message</div>
+}
+@if (_error is not null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (_loading)
+{
+    <p>Loading...</p>
+}
+else if (Tenant.BusinessId is null)
+{
+    <div class="alert alert-warning">Your account isn't linked to a business, so there are no staff to show.</div>
+}
+else
+{
+    <div class="row mb-4">
+        <div class="col"><div class="card p-3"><strong>@_staff.Count</strong><div>Staff accounts</div></div></div>
+        <div class="col"><div class="card p-3"><strong>@_staff.Count(s => IsActive(s))</strong><div>Active</div></div></div>
+        <div class="col"><div class="card p-3"><strong>@_staff.Count(s => s.Account.Role is UserRole.ServiceProvider or UserRole.IndependentContractor)</strong><div>Providers</div></div></div>
+        <div class="col"><div class="card p-3"><strong>@_staff.Count(s => s.Account.TwoFactorEnabled)</strong><div>With two-factor sign-in</div></div></div>
+    </div>
+
+    <div class="row g-2 mb-3">
+        <div class="col-md-5">
+            <input class="form-control" placeholder="Search by name, email or phone..."
+                   @bind="_search" @bind:event="oninput" />
+        </div>
+        <div class="col-md-3">
+            <select class="form-select" @bind="_roleFilter">
+                <option value="">All roles</option>
+                @foreach (var r in BusinessRegistrationService.StaffRoles)
+                {
+                    <option value="@r">@RoleName(r)</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3 d-flex align-items-center">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="activeOnly" @bind="_activeOnly" />
+                <label class="form-check-label" for="activeOnly">Active only</label>
+            </div>
+        </div>
+    </div>
+
+    @if (!FilteredStaff.Any())
+    {
+        <p>No staff accounts match.</p>
+    }
+    else
+    {
+        <table class="table table-sm align-middle">
+            <thead>
+                <tr>
+                    <th>Name</th>
+                    <th>Contact</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Locations</th>
+                    <th>Services</th>
+                    <th>Payroll</th>
+                    <th>Two-factor</th>
+                    <th>Last sign-in</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var s in FilteredStaff)
+                {
+                    <tr>
+                        <td>
+                            <strong>@FullName(s)</strong>
+                            @if (s.Staff is not null && s.Staff.DisplayName != FullName(s))
+                            {
+                                <div class="small text-muted">Shown to clients as "@s.Staff.DisplayName"</div>
+                            }
+                        </td>
+                        <td>
+                            <div><a href="mailto:@s.Account.Email">@s.Account.Email</a></div>
+                            @if (!string.IsNullOrWhiteSpace(s.Account.PhoneNumber))
+                            {
+                                <div><a href="tel:@s.Account.PhoneNumber">@s.Account.PhoneNumber</a></div>
+                            }
+                        </td>
+                        <td>@RoleName(s.Account.Role)</td>
+                        <td>
+                            @if (IsLocked(s.Account))
+                            {
+                                <span class="badge bg-danger">Locked</span>
+                            }
+                            else if (!IsActive(s))
+                            {
+                                <span class="badge bg-secondary">Inactive</span>
+                                @if (s.Staff?.InactiveSince is DateOnly since)
+                                {
+                                    <div class="small text-muted">since @since.ToString("MMM d, yyyy")</div>
+                                }
+                            }
+                            else
+                            {
+                                <span class="badge bg-success">Active</span>
+                            }
+                        </td>
+                        <td>@(s.Staff is null ? "None" : string.Join(", ", s.Staff.Locations.Select(l => l.Name).OrderBy(n => n)))</td>
+                        <td>@(s.Staff is null || s.Staff.Services.Count == 0 ? "None" : string.Join(", ", s.Staff.Services.Select(x => x.Name).OrderBy(n => n)))</td>
+                        <td>@(s.Staff?.PayrollPermission == true ? "Yes" : "No")</td>
+                        <td>@(s.Account.TwoFactorEnabled ? "On" : "Off")</td>
+                        <td>@(s.Account.LastSignIn is DateTime last ? BusinessClock.ToLocal(last).ToString("MMM d, yyyy h:mm tt") : "Never")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    @* ---------- Create staff account (Owner only) ---------- *@
+    <AuthorizeView Policy="@AppPolicies.OwnerOnly">
+        <Authorized>
+            <h5 class="mt-5">Create a staff account</h5>
+
+            <EditForm Model="_new" OnValidSubmit="CreateAsync" FormName="create-staff-account" class="card p-3 mb-5" Context="formContext">
+                <DataAnnotationsValidator />
+                <ValidationSummary class="text-danger" />
+
+                <h6>Account</h6>
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label class="form-label">First name</label>
+                        <InputText class="form-control" @bind-Value="_new.FirstName" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Last name</label>
+                        <InputText class="form-control" @bind-Value="_new.LastName" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Email (used to sign in)</label>
+                        <InputText type="email" class="form-control" @bind-Value="_new.Email" autocomplete="off" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Phone</label>
+                        <InputText type="tel" class="form-control" @bind-Value="_new.Phone" />
+                    </div>
+
+                    <div class="col-md-3">
+                        <label class="form-label">Role</label>
+                        <InputSelect class="form-select" @bind-Value="_new.Role">
+                            @foreach (var r in BusinessRegistrationService.StaffRoles)
+                            {
+                                <option value="@r">@RoleName(r)</option>
+                            }
+                        </InputSelect>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Status</label>
+                        <InputSelect class="form-select" @bind-Value="_new.Status">
+                            <option value="@AccountStatus.Active">Active</option>
+                            <option value="@AccountStatus.Deactivated">Deactivated</option>
+                        </InputSelect>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Temporary password</label>
+                        <InputText type="password" class="form-control" @bind-Value="_new.Password" autocomplete="new-password" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Confirm password</label>
+                        <InputText type="password" class="form-control" @bind-Value="_new.ConfirmPassword" autocomplete="new-password" />
+                    </div>
+                    <div class="col-12 small text-muted">
+                        At least 6 characters with an uppercase letter, a lowercase letter, a number and a symbol.
+                        Owners, managers and regional managers will be asked to set up two-factor sign-in the first time they sign in.
+                    </div>
+                </div>
+
+                <h6 class="mt-4">Staff record</h6>
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label">Display name (shown to clients)</label>
+                        <InputText class="form-control" @bind-Value="_new.DisplayName" placeholder="@DefaultDisplayName" />
+                        <div class="form-text">Leave blank to use their first and last name.</div>
+                    </div>
+                    <div class="col-md-4 d-flex align-items-center">
+                        <div class="form-check">
+                            <InputCheckbox class="form-check-input" id="payroll" @bind-Value="_new.PayrollPermission" />
+                            <label class="form-check-label" for="payroll">Can see and manage payroll</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3 mt-1">
+                    <div class="col-md-4">
+                        <label class="form-label d-block">Works at</label>
+                        @foreach (var l in _locations)
+                        {
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="loc-@l.LocationID"
+                                       checked="@_newLocations.Contains(l.LocationID)"
+                                       @onchange="e => Toggle(_newLocations, l.LocationID, e)" />
+                                <label class="form-check-label" for="loc-@l.LocationID">@l.Name</label>
+                            </div>
+                        }
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label d-block">Can provide these services</label>
+                        <div class="row">
+                            @foreach (var svc in _services)
+                            {
+                                <div class="col-md-6">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="svc-@svc.ServiceId"
+                                               checked="@_newServices.Contains(svc.ServiceId)"
+                                               @onchange="e => Toggle(_newServices, svc.ServiceId, e)" />
+                                        <label class="form-check-label" for="svc-@svc.ServiceId">
+                                            @svc.Name
+                                            @if (!svc.IsActive)
+                                            {
+                                                <span class="text-muted">(inactive)</span>
+                                            }
+                                        </label>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-4">
+                    <button type="submit" class="btn btn-primary" disabled="@_saving">
+                        @(_saving ? "Creating..." : "Create staff account")
+                    </button>
+                </div>
+            </EditForm>
+        </Authorized>
+    </AuthorizeView>
+}
 
 @code {
+    private bool _loading = true;
+    private bool _saving;
+    private string? _businessName;
+    private string? _message;
+    private string? _error;
 
+    private List<StaffRow> _staff = new();
+    private List<Location> _locations = new();
+    private List<Service> _services = new();
+
+    // Filters
+    private string _search = "";
+    private string _roleFilter = "";
+    private bool _activeOnly;
+
+    // Create form
+    private NewStaffForm _new = new();
+    private HashSet<Guid> _newLocations = new();
+    private HashSet<Guid> _newServices = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await EnsureTenantAsync();
+
+        if (Tenant.BusinessId is not Guid businessId)
+        {
+            _loading = false;
+            return;
+        }
+
+        _businessName = (await Db.Businesses.FirstOrDefaultAsync(b => b.BusinessID == businessId))?.DisplayName;
+
+        _locations = await Db.Locations.Where(l => l.IsActive).OrderBy(l => l.Name).ToListAsync();
+        _services = await Db.Services.OrderByDescending(s => s.IsActive).ThenBy(s => s.Name).ToListAsync();
+
+        await LoadStaffAsync(businessId);
+        _loading = false;
+    }
+
+    private async Task LoadStaffAsync(Guid businessId)
+    {
+        // Accounts aren't covered by the tenant query filter, so filter by BusinessID here. Clients are left out.
+        var accounts = await Db.Users
+            .Where(u => u.BusinessID == businessId && u.Role != UserRole.Client)
+            .ToListAsync();
+
+        var staffRecords = await Db.StaffMembers
+            .Include(s => s.Locations)
+            .Include(s => s.Services)
+            .ToListAsync();
+
+        _staff = accounts
+            .Select(a => new StaffRow(a, staffRecords.FirstOrDefault(s => s.AccountId == a.Id)))
+            .OrderBy(r => r.Account.Role)
+            .ThenBy(r => r.Account.LastName)
+            .ThenBy(r => r.Account.FirstName)
+            .ToList();
+    }
+
+    // ---------- Create ----------
+
+    private string DefaultDisplayName => $"{_new.FirstName} {_new.LastName}".Trim();
+
+    private async Task CreateAsync()
+    {
+        _message = null;
+        _error = null;
+
+        if (_new.Password != _new.ConfirmPassword)
+        {
+            _error = "The passwords don't match.";
+            return;
+        }
+
+        _saving = true;
+        try
+        {
+            var displayName = string.IsNullOrWhiteSpace(_new.DisplayName) ? DefaultDisplayName : _new.DisplayName;
+
+            var account = await Registration.CreateStaffAccountAsync(new StaffAccountRequest(
+                _new.FirstName, _new.LastName, _new.Email, _new.Phone, _new.Password,
+                _new.Role, _new.Status, displayName, _new.PayrollPermission,
+                _newLocations.ToList(), _newServices.ToList()));
+
+            _message = $"Created a {RoleName(account.Role)} account for {account.FirstName} {account.LastName}. They can sign in with {account.Email} and the temporary password.";
+            _new = new NewStaffForm();
+            _newLocations.Clear();
+            _newServices.Clear();
+            await LoadStaffAsync(Tenant.BusinessId!.Value);
+        }
+        catch (RegistrationException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException)
+        {
+            _error = $"The account couldn't be saved: {ex.GetBaseException().Message}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static void Toggle(HashSet<Guid> set, Guid id, ChangeEventArgs e)
+    {
+        if (e.Value is true) set.Add(id);
+        else set.Remove(id);
+    }
+
+    // ---------- List ----------
+
+    private IEnumerable<StaffRow> FilteredStaff => _staff.Where(s =>
+        (_roleFilter == "" || s.Account.Role.ToString() == _roleFilter) &&
+        (!_activeOnly || IsActive(s)) &&
+        (_search == "" ||
+            FullName(s).Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            (s.Staff?.DisplayName.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (s.Account.Email?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (s.Account.PhoneNumber?.Contains(_search) ?? false)));
+
+    // Older accounts can have no first/last name, so fall back to the staff display name, then the email.
+    private static string FullName(StaffRow s)
+    {
+        var name = $"{s.Account.FirstName} {s.Account.LastName}".Trim();
+        if (name != "") return name;
+        if (!string.IsNullOrWhiteSpace(s.Staff?.DisplayName)) return s.Staff.DisplayName;
+        return s.Account.Email ?? "(no name)";
+    }
+
+    private static bool IsActive(StaffRow s) =>
+        s.Account.Status == AccountStatus.Active && s.Staff?.InactiveSince is null && !IsLocked(s.Account);
+
+    private static bool IsLocked(UserAccount u) =>
+        u.Status == AccountStatus.Locked || (u.LockoutEnd is not null && u.LockoutEnd > DateTimeOffset.UtcNow);
+
+    private static string RoleName(UserRole r) => r switch
+    {
+        UserRole.RegionalManager => "Regional Manager",
+        UserRole.SupportStaff => "Support Staff (front desk)",
+        UserRole.ServiceProvider => "Service Provider",
+        UserRole.IndependentContractor => "Independent Contractor",
+        _ => r.ToString()
+    };
+
+    // While the page is first rendered on the server, MainLayout may still be loading the tenant, so load it here if it's missing.
+    // Once the page is interactive, TenantCircuitHandler has already filled it and this does nothing.
+    private async Task EnsureTenantAsync()
+    {
+        if (Tenant.BusinessId is not null)
+            return;
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        await TenantLoader.LoadAsync(ScopeFactory, state.User, Tenant);
+    }
+
+    private record StaffRow(UserAccount Account, StaffMember? Staff);
+
+    private class NewStaffForm
+    {
+        [Required, MaxLength(100)] public string FirstName { get; set; } = "";
+        [Required, MaxLength(100)] public string LastName { get; set; } = "";
+        [Required, EmailAddress, MaxLength(256)] public string Email { get; set; } = "";
+        [Phone, MaxLength(20)] public string? Phone { get; set; }
+        [Required, MinLength(6)] public string Password { get; set; } = "";
+        [Required(ErrorMessage = "Confirm the password.")] public string ConfirmPassword { get; set; } = "";
+        public UserRole Role { get; set; } = UserRole.ServiceProvider;
+        public AccountStatus Status { get; set; } = AccountStatus.Active;
+        [MaxLength(100)] public string? DisplayName { get; set; }
+        public bool PayrollPermission { get; set; }
+    }
 }
