@@ -30,6 +30,7 @@ namespace Wellness_Center_Management_System_Class_Project.Data
             [typeof(CheckIn)] = nameof(CheckIn.BusinessId),
             [typeof(Message)] = nameof(Message.BusinessId),
             [typeof(InventoryItem)] = nameof(InventoryItem.BusinessId),
+            [typeof(ChatMessage)] = nameof(ChatMessage.BusinessId),
         };
 
         public DbSet<Business> Businesses => Set<Business>();
@@ -44,6 +45,7 @@ namespace Wellness_Center_Management_System_Class_Project.Data
         public DbSet<CheckIn> CheckIns => Set<CheckIn>();
         public DbSet<Message> Messages => Set<Message>();
         public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
+        public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
 
         protected override void OnModelCreating(ModelBuilder builder)
         {
@@ -66,6 +68,7 @@ namespace Wellness_Center_Management_System_Class_Project.Data
             builder.Entity<CheckIn>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
             builder.Entity<Message>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
             builder.Entity<InventoryItem>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
+            builder.Entity<ChatMessage>().HasQueryFilter(e => CurrentBusinessId != null && e.BusinessId == CurrentBusinessId);
 
             // CHK-05: one check-in per booking.
             builder.Entity<CheckIn>().HasIndex(c => c.BookingId).IsUnique();
