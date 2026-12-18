@@ -127,7 +127,7 @@ else
                         </td>
                         <td>@string.Join(", ", c.ServicesUsed)</td>
                         <td class="text-end">@c.Visits</td>
-                        <td>@c.LastVisit.ToString("MMM d, yyyy")</td>
+                        <td>@(c.Visits == 0 ? "Never" : c.LastVisit.ToString("MMM d, yyyy"))</td>
                         <td>@(c.NextBooking?.ToString("MMM d, h:mm tt") ?? "None")</td>
                         <td>
                             <button class="btn btn-sm btn-outline-primary text-nowrap" @onclick="() => Toggle(c.Client.ClientId)">
@@ -205,40 +205,38 @@ else
             .OrderBy(s => s.Name)
             .ToListAsync();
 
-        // Every booking for one of this business's services. The query filter already limits this to the
-        // business; the explicit BusinessId checks are a second guard.
+        // Every client in this business, whether or not they've visited yet.
+        var clients = await Db.Clients
+            .Where(c => c.BusinessId == businessId)
+            .OrderBy(c => c.LastName)
+            .ThenBy(c => c.FirstName)
+            .ToListAsync();
+
         var bookings = await Db.Bookings
-            .Include(b => b.Client)
             .Include(b => b.Service)
             .Include(b => b.Provider)
             .Include(b => b.Location)
-            .Where(b => b.BusinessId == businessId && b.Service!.BusinessId == businessId)
+            .Where(b => b.BusinessId == businessId)
             .ToListAsync();
 
-        // A client "has used" a service once a booking for it is completed or checked in.
         var nowUtc = DateTime.UtcNow;
-        _clients = bookings
-            .Where(b => b.Client is not null && IsVisit(b))
-            .GroupBy(b => b.ClientId)
-            .Select(g =>
-            {
-                var all = bookings.Where(b => b.ClientId == g.Key).OrderByDescending(b => b.StartUtc).ToList();
-                var next = all
-                    .Where(b => b.Status == BookingStatus.Confirmed && b.StartUtc > nowUtc)
-                    .MinBy(b => b.StartUtc);
+        _clients = clients.Select(client =>
+        {
+            var all = bookings.Where(b => b.ClientId == client.ClientId).OrderByDescending(b => b.StartUtc).ToList();
+            var visits = all.Where(IsVisit).ToList();
+            var next = all
+                .Where(b => b.Status == BookingStatus.Confirmed && b.StartUtc > nowUtc)
+                .MinBy(b => b.StartUtc);
 
-                return new ClientSummary(
-                    g.First().Client!,
-                    g.Select(b => b.ServiceId).ToHashSet(),
-                    g.Select(b => b.Service?.Name ?? "Unknown").Distinct().OrderBy(n => n).ToList(),
-                    g.Count(),
-                    BusinessClock.ToLocal(g.Max(b => b.StartUtc)),
-                    next is null ? null : BusinessClock.ToLocal(next.StartUtc),
-                    all);
-            })
-            .OrderBy(c => c.Client.LastName)
-            .ThenBy(c => c.Client.FirstName)
-            .ToList();
+            return new ClientSummary(
+                client,
+                visits.Select(b => b.ServiceId).ToHashSet(),
+                visits.Select(b => b.Service?.Name ?? "Unknown").Distinct().OrderBy(n => n).ToList(),
+                visits.Count,
+                visits.Count == 0 ? DateTime.MinValue : BusinessClock.ToLocal(visits.Max(b => b.StartUtc)),
+                next is null ? null : BusinessClock.ToLocal(next.StartUtc),
+                all);
+        }).ToList();
 
         _loading = false;
     }
