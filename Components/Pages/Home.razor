@@ -4,74 +4,118 @@
 @using Microsoft.EntityFrameworkCore
 @using Wellness_Center_Management_System_Class_Project.Data
 @using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Services
+@using static Wellness_Center_Management_System_Class_Project.Models.Enums
 @inject UserManager<UserAccount> Users
-@inject AppDbContext Db
+@inject IDbContextFactory<AppDbContext> DbFactory
 
 <PageTitle>Wellness Center</PageTitle>
 
 <AuthorizeView>
-    @* Any signed-in user (client, staff, owner...) *@
     <Authorized>
-        <SecondTopNavBar />
-        <section class="landing-header">
-            <h1>Hello, @firstName</h1>
-        </section>
+        @if (_isClient)
+        {
+            <section class="landing-header">
+                <h1>Hello, @_firstName</h1>
+                <p><a href="/my/bookings">My bookings</a> · <a href="/my/profile">My profile</a></p>
+            </section>
+        }
+        else
+        {
+            <SecondTopNavBar />
+            <section class="landing-header">
+                <h1>Hello, @_firstName</h1>
+            </section>
+        }
     </Authorized>
 
-    @* Only users who are not signed in *@
     <NotAuthorized>
         <section class="landing-header">
             <h1>Find a class or service</h1>
             <p>Browse services from wellness centers near you.</p>
         </section>
-
-        <section class="service-list">
-            @foreach (var s in services)
-            {
-                <ServiceCard ServiceId="s.Id"
-                             ServiceName="@s.Name"
-                             CompanyName="@s.Company"
-                             ProviderName="@s.Provider"
-                             Description="@s.Description" />
-            }
-        </section>
     </NotAuthorized>
 </AuthorizeView>
+
+<section class="service-list">
+    @foreach (var s in _services)
+    {
+        <ServiceCard ServiceId="s.Id"
+                     ServiceName="@s.Name"
+                     CompanyName="@s.Company"
+                     ProviderName="@s.Provider"
+                     Description="@s.Description" />
+    }
+</section>
 
 @code {
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
 
-    private UserAccount? account;
-    private string? firstName = "User";
+    [SupplyParameterFromQuery(Name = "q")] public string? SearchText { get; set; }
+    [SupplyParameterFromQuery(Name = "category")] public string? Category { get; set; }
+
+    // Temporary until services have a real category field: each category matches words in the service name.
+    private static readonly Dictionary<string, string[]> CategoryKeywords = new()
+    {
+        ["yoga"] = new[] { "Yoga" },
+        ["massage"] = new[] { "Massage" },
+        ["fitness"] = new[] { "Fitness", "Training" },
+    };
+
+    private record ServiceListing(Guid Id, string Name, string Company, string Provider, string Description);
+
+    private List<ServiceListing> _services = new();
+    private string _firstName = string.Empty;
+    private bool _isClient;
 
     protected override async Task OnInitializedAsync()
     {
         var user = (await AuthState).User;
-        if (user.Identity?.IsAuthenticated != true) return;
+        Guid? businessFilter = null;
 
-        account = await Users.GetUserAsync(user);   // the full UserAccount row
-        if (account is null) return;
+        // The layout's nav bar loads at the same time, so this page uses its own context instead of the shared one.
+        // GetUserId only reads claims; the account lookup goes through this context rather than UserManager.
+        await using var db = await DbFactory.CreateDbContextAsync();
 
-        // Clients store first and last names separately
-        var client = await Db.Clients.FirstOrDefaultAsync(c => c.AccountId == account.Id);
-        if (client is not null)
+        if (user.Identity?.IsAuthenticated == true && Guid.TryParse(Users.GetUserId(user), out var userId))
         {
-            firstName = client.FirstName;
-            return;
+            var account = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+            if (account is not null)
+            {
+                businessFilter = account.BusinessID;
+                _isClient = account.Role == UserRole.Client;
+                _firstName = account.FirstName;
+            }
         }
 
-        // Staff accounts have a DisplayName instead
-        var staff = await Db.StaffMembers.FirstOrDefaultAsync(s => s.AccountId == account.Id);
-        if (staff is not null)
-            firstName = staff.DisplayName;
+        // Signed-out visitors see services from every active center. Signed-in users see only their own.
+        var query = db.Services
+            .IgnoreQueryFilters()
+            .Include(s => s.Business)
+            .Include(s => s.EligibleProviders)
+            .Where(s => s.IsActive && s.Business!.SubscriptionActive);
+
+        if (businessFilter is not null)
+            query = query.Where(s => s.BusinessId == businessFilter);
+
+        var rows = await query.OrderBy(s => s.Name).ToListAsync();
+
+        var term = SearchText?.Trim() ?? string.Empty;
+        var keywords = Category is not null && CategoryKeywords.TryGetValue(Category, out var found) ? found : null;
+
+        _services = rows
+            .Where(s => keywords is null || keywords.Any(word => s.Name.Contains(word, StringComparison.OrdinalIgnoreCase)))
+            .Where(s => term.Length == 0
+                || s.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (s.Description?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false))
+            .Select(s => new ServiceListing(
+                s.ServiceId,
+                s.Name,
+                s.Business?.DisplayName ?? "Wellness center",
+                s.EligibleProviders.Select(p => p.DisplayName).FirstOrDefault() ?? "Our team",
+                string.IsNullOrWhiteSpace(s.Description)
+                    ? $"{s.DurationMinutes} minutes · {BusinessClock.Money(s.PriceCents)}"
+                    : s.Description))
+            .ToList();
     }
-
-    private record ServiceListing(Guid Id, string Name, string Company, string Provider, string Description);
-
-    private readonly List<ServiceListing> services = new()
-    {
-        new(Guid.NewGuid(), "Morning Yoga", "Sunrise Wellness", "Jane Doe", "A gentle 60-minute flow to start the day."),
-        new(Guid.NewGuid(), "Deep Tissue Massage", "Healing Hands Spa", "John Smith", "Targeted massage for muscle tension and recovery."),
-        new(Guid.NewGuid(), "HIIT Bootcamp", "Peak Fitness", "Alex Lee", "High-intensity interval training for all levels.")
-    };
 }
