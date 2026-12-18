@@ -4,18 +4,21 @@ using Wellness_Center_Management_System_Class_Project.Models;
 
 namespace Wellness_Center_Management_System_Class_Project.Services
 {
+    public record EmailAttachment(string FileName, byte[] Content, string ContentType);
+
     public interface IMessageSender
     {
-        Task SendEmailAsync(string to, string body);
+        Task SendEmailAsync(string to, string subject, string body, EmailAttachment? attachment);
         Task SendTextAsync(string to, string body);
     }
 
     // Placeholder until the email and SMS providers are chosen (SW-02, SW-03).
     public class ConsoleMessageSender : IMessageSender
     {
-        public Task SendEmailAsync(string to, string body)
+        public Task SendEmailAsync(string to, string subject, string body, EmailAttachment? attachment)
         {
-            Console.WriteLine($"[email to {to}] {body}");
+            var note = attachment is null ? string.Empty : $" [attached: {attachment.FileName}]";
+            Console.WriteLine($"[email to {to}] {subject}: {body}{note}");
             return Task.CompletedTask;
         }
 
@@ -39,7 +42,7 @@ namespace Wellness_Center_Management_System_Class_Project.Services
             _sender = sender;
         }
 
-        // NTF-01: booking confirmation (COM-02).
+        // NTF-01: booking confirmation (COM-02). Emails include a PDF receipt.
         public Task<Message?> SendConfirmationAsync(Booking booking) =>
             QueueAndSendAsync(booking, MessageKind.Confirmation, "Your appointment is confirmed for {0}.");
 
@@ -93,9 +96,58 @@ namespace Wellness_Center_Management_System_Class_Project.Services
             _db.Messages.Add(message);
             await _db.SaveChangesAsync();
 
-            await TrySendAsync(message, address);
+            var subject = SubjectFor(kind);
+
+            // The receipt is only for confirmation emails, not reminders or texts.
+            EmailAttachment? attachment = null;
+            if (kind == MessageKind.Confirmation && channel == MessageChannel.Email)
+                attachment = await BuildReceiptAsync(booking, client, location);
+
+            await TrySendAsync(message, address, subject, attachment);
             return message;
         }
+
+        private async Task<EmailAttachment?> BuildReceiptAsync(Booking booking, Client client, Location location)
+        {
+            try
+            {
+                await _db.Entry(booking).Reference(b => b.Service).LoadAsync();
+                await _db.Entry(booking).Reference(b => b.Provider).LoadAsync();
+
+                var businessName = await _db.Businesses.IgnoreQueryFilters()
+                    .Where(b => b.BusinessID == booking.BusinessId)
+                    .Select(b => b.DisplayName)
+                    .SingleAsync();
+
+                var localStart = TimeZoneInfo.ConvertTimeFromUtc(
+                    booking.StartUtc, TimeZoneInfo.FindSystemTimeZoneById(location.TimeZone));
+
+                var code = booking.BookingId.ToString()[..8].ToUpperInvariant();
+
+                var pdf = ReceiptPdf.Build(new ReceiptData(
+                    businessName,
+                    code,
+                    $"{client.FirstName} {client.LastName}",
+                    booking.Service?.Name ?? "Service",
+                    booking.Provider?.DisplayName ?? "Our team",
+                    location.Name,
+                    localStart,
+                    booking.Service?.DurationMinutes ?? (int)(booking.EndUtc - booking.StartUtc).TotalMinutes,
+                    booking.Service?.PriceCents ?? 0,
+                    booking.Service?.CancellationWindowHours ?? 24));
+
+                return new EmailAttachment($"Receipt-{code}.pdf", pdf, "application/pdf");
+            }
+            catch (Exception ex)
+            {
+                // If the receipt fails, the confirmation email still goes out without it.
+                Console.WriteLine($"Receipt PDF failed: {ex.Message}");
+                return null;
+            }
+        }
+
+        private static string SubjectFor(MessageKind kind) =>
+            kind == MessageKind.Confirmation ? "Your appointment is confirmed" : "Appointment reminder";
 
         private static MessageChannel? ChooseChannel(Client client)
         {
@@ -109,14 +161,14 @@ namespace Wellness_Center_Management_System_Class_Project.Services
             return null;
         }
 
-        private async Task TrySendAsync(Message message, string address)
+        private async Task TrySendAsync(Message message, string address, string subject, EmailAttachment? attachment)
         {
             while (true)
             {
                 try
                 {
                     if (message.Channel == MessageChannel.Email)
-                        await _sender.SendEmailAsync(address, message.Body);
+                        await _sender.SendEmailAsync(address, subject, message.Body, attachment);
                     else
                         await _sender.SendTextAsync(address, message.Body);
 

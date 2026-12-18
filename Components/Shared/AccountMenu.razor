@@ -45,6 +45,13 @@ else
                     <a href="/business/settings">Business settings</a>
                 </AuthorizeView>
 
+                <AuthorizeView Roles="Client">
+                    <a href="/my/bookings">My bookings</a><br />
+                    <a href="/my/messages">Messages</a><br />
+                    <a href="/my/family">My family</a><br />
+                    <a href="/my/profile">My profile</a>
+                </AuthorizeView>
+
                 <form method="post" action="/account/logout" class="mt-2">
                     <button type="submit" class="btn btn-outline-secondary btn-sm">Log out</button>
                 </form>
