@@ -1,0 +1,275 @@
+﻿@page "/bookings/{ServiceId:guid}"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Services
+@using static Wellness_Center_Management_System_Class_Project.Models.Enums
+@inject AppDbContext Db
+@inject TenantContext Tenant
+@inject AuthenticationStateProvider AuthProvider
+@inject ClientAccess Access
+@inject BookingService BookingSvc
+@inject NotificationService NotifySvc
+@inject NavigationManager Nav
+
+<PageTitle>Book a service</PageTitle>
+
+@if (_service is null)
+{
+    <h3>Service not available</h3>
+    <p>This service isn't available right now. <a href="/">Back to services</a></p>
+}
+else if (_client is null)
+{
+    <h3>@_service.Name</h3>
+    <p>We couldn't find your client profile for this wellness center. Please contact the front desk.</p>
+}
+else
+{
+    <h3>Book @_service.Name</h3>
+    <p>
+        @_service.DurationMinutes minutes · @BusinessClock.Money(_service.PriceCents)<br />
+        Cancel at least @_service.CancellationWindowHours hours ahead to avoid a fee.
+    </p>
+    @if (_service.NoShowFeeCents is not null)
+    {
+        <p>A late cancellation or no-show fee of @BusinessClock.Money(_service.NoShowFeeCents) applies.</p>
+    }
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger">@_error</div>
+    }
+    @if (_success is not null)
+    {
+        <div class="alert alert-success">@_success</div>
+    }
+
+    <div class="mb-2">
+        <label>Provider</label>
+        <select class="form-select" @bind="_providerId" @bind:after="RefreshSlotsAsync">
+            <option value="">Choose a provider</option>
+            @foreach (var p in _providers)
+            {
+                <option value="@p.StaffId">@p.DisplayName</option>
+            }
+        </select>
+    </div>
+
+    <div class="mb-2">
+        <label>Location</label>
+        <select class="form-select" @bind="_locationId">
+            <option value="">Choose a location</option>
+            @foreach (var l in _locations)
+            {
+                <option value="@l.LocationID">@l.Name</option>
+            }
+        </select>
+    </div>
+
+    <div class="mb-2">
+        <label>Date</label>
+        <input type="date" class="form-control" @bind="_date" @bind:after="RefreshSlotsAsync" />
+    </div>
+
+    <div class="mb-3">
+        <label>Time</label>
+        @if (_slots.Count == 0)
+        {
+            <p>Pick a provider and date to see open times.</p>
+        }
+        else
+        {
+            <select class="form-select" @bind="_time">
+                @foreach (var s in _slots)
+                {
+                    <option value="@s">@s</option>
+                }
+            </select>
+        }
+    </div>
+
+    <button class="btn btn-primary" @onclick="BookAsync" disabled="@(_slots.Count == 0)">Book appointment</button>
+}
+
+@if (_confirmed is not null)
+{
+    <div style="position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:1000;">
+        <div style="background:#fff;padding:24px;border-radius:8px;max-width:420px;width:90%;">
+            <h4>Your appointment has been scheduled</h4>
+            <table class="table table-sm">
+                <tr><th>Service</th><td>@_confirmedServiceName</td></tr>
+                <tr><th>When</th><td>@BusinessClock.ToLocal(_confirmed.StartUtc).ToString("dddd, MMM d, yyyy h:mm tt")</td></tr>
+                <tr><th>Length</th><td>@_confirmedMinutes minutes</td></tr>
+                <tr><th>Price</th><td>@BusinessClock.Money(_confirmedPriceCents)</td></tr>
+            </table>
+            <p class="small">A confirmation email has been sent to your address.</p>
+            <button class="btn btn-primary" @onclick="GoToMyBookings">View my bookings</button>
+            <button class="btn btn-outline-secondary" @onclick="() => _confirmed = null">Close</button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid ServiceId { get; set; }
+
+    private Service? _service;
+    private Client? _client;
+    private List<StaffMember> _providers = new();
+    private List<Location> _locations = new();
+    private string _providerId = string.Empty;
+    private string _locationId = string.Empty;
+    private DateTime _date = BusinessClock.TodayLocal();
+    private string _time = string.Empty;
+    private List<string> _slots = new();
+    private string? _error;
+    private string? _success;
+    private Booking? _confirmed;
+    private string _confirmedServiceName = string.Empty;
+    private int _confirmedMinutes;
+    private long _confirmedPriceCents;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _service = await Db.Services
+            .Include(s => s.EligibleProviders)
+            .FirstOrDefaultAsync(s => s.ServiceId == ServiceId && s.IsActive);
+        if (_service is null)
+            return;
+
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        _client = await Access.GetCurrentClientAsync(state.User);
+        if (_client is null)
+            return;
+
+        var eligibleIds = _service.EligibleProviders.Select(p => p.StaffId).ToList();
+        _providers = await Db.StaffMembers
+            .Where(s => s.InactiveSince == null && eligibleIds.Contains(s.StaffId))
+            .OrderBy(s => s.DisplayName)
+            .ToListAsync();
+
+        _locations = await Db.Locations
+            .Where(l => l.IsActive)
+            .OrderBy(l => l.Name)
+            .ToListAsync();
+    }
+
+    // Lists the 30-minute start times that are free for this provider on the chosen day.
+    private async Task RefreshSlotsAsync()
+    {
+        _slots.Clear();
+        _time = string.Empty;
+
+        if (_service is null
+            || !Guid.TryParse(_providerId, out var providerId))
+            return;
+
+        var date = _date;
+        var dayStart = BusinessClock.ToUtc(date.Date);
+        var dayEnd = BusinessClock.ToUtc(date.Date.AddDays(1));
+
+        var busy = await Db.Bookings
+            .Where(b => b.ProviderStaffId == providerId && b.StartUtc < dayEnd && b.EndUtc > dayStart
+                        && (b.Status == BookingStatus.Confirmed || b.Status == BookingStatus.CheckedIn))
+            .Select(b => new { b.StartUtc, b.EndUtc })
+            .ToListAsync();
+
+        var now = DateTime.UtcNow;
+        for (var t = TimeSpan.FromHours(8); t <= TimeSpan.FromHours(17.5); t += TimeSpan.FromMinutes(30))
+        {
+            var start = BusinessClock.ToUtc(date.Date.Add(t));
+            var end = start.AddMinutes(_service.DurationMinutes);
+
+            if (start <= now)
+                continue;
+            if (busy.Any(b => b.StartUtc < end && b.EndUtc > start))
+                continue;
+
+            _slots.Add(t.ToString(@"hh\:mm"));
+        }
+
+        if (_slots.Count > 0)
+            _time = _slots[0];
+    }
+
+    private async Task BookAsync()
+    {
+        _error = null;
+        _success = null;
+
+        try
+        {
+            if (_service is null || _client is null)
+                throw new InvalidOperationException("This service isn't available.");
+            var blockReason = await Access.BookingBlockReasonAsync(_client);
+            if (blockReason is not null)
+                throw new InvalidOperationException(blockReason);
+
+            if (!Guid.TryParse(_providerId, out var providerId) || !Guid.TryParse(_locationId, out var locationId))
+                throw new ArgumentException("Choose a provider and a location.");
+
+            if (!TimeOnly.TryParse(_time, out var time))
+                throw new ArgumentException("Choose a date and a time.");
+
+            var date = _date;
+
+            if (!_service.EligibleProviders.Any(p => p.StaffId == providerId))
+                throw new ArgumentException("That provider doesn't offer this service.");
+
+            var provider = await Db.StaffMembers
+                .Include(s => s.Locations)
+                .SingleAsync(s => s.StaffId == providerId);
+
+            if (!provider.Locations.Any(l => l.LocationID == locationId))
+                throw new ArgumentException("That provider doesn't work at this location.");
+
+            var start = BusinessClock.ToUtc(date.Date.Add(time.ToTimeSpan()));
+
+            var booking = new Booking
+            {
+                BookingId = Guid.NewGuid(),
+                BusinessId = Tenant.BusinessId ?? Guid.Empty,
+                LocationId = locationId,
+                ClientId = _client.ClientId,
+                ServiceId = _service.ServiceId,
+                ProviderStaffId = providerId,
+                StartUtc = start,
+                EndUtc = start.AddMinutes(_service.DurationMinutes),
+                Status = BookingStatus.Confirmed,
+                Channel = BookingChannel.Online,
+                CreatedByAccountId = Tenant.ActorAccountId ?? Guid.Empty,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+
+            await BookingSvc.CreateBookingAsync(booking, Array.Empty<Guid>());
+
+            // Sends the confirmation email. A failed send is retried and logged, and the booking is still kept.
+            await NotifySvc.SendConfirmationAsync(booking);
+
+            _confirmedServiceName = _service!.Name;
+            _confirmedMinutes = _service.DurationMinutes;
+            _confirmedPriceCents = _service.PriceCents;
+            _confirmed = booking;
+            _success = string.IsNullOrWhiteSpace(_client.Email)
+                ? "You're booked!"
+                : $"You're booked! A confirmation was sent to {_client.Email}.";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or BookingConflictException
+                                       or FormatException or KeyNotFoundException)
+        {
+            _error = ex.Message;
+        }
+
+        await RefreshSlotsAsync();
+    }
+
+    private void GoToMyBookings()
+    {
+        _confirmed = null;
+        Nav.NavigateTo("/my/bookings");
+    }
+}

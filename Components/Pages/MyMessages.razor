@@ -1,0 +1,103 @@
+﻿@page "/my/messages"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Services
+@inject AppDbContext Db
+@inject TenantContext Tenant
+@inject AuthenticationStateProvider AuthProvider
+@inject ClientAccess Access
+
+<PageTitle>Messages</PageTitle>
+
+<h3>Messages</h3>
+
+@if (_client is null)
+{
+    <p>We couldn't find your client profile. Please contact the front desk.</p>
+}
+else
+{
+    <p>Send a message to your wellness center. They'll reply here.</p>
+
+    @if (_thread.Count == 0)
+    {
+        <p>No messages yet.</p>
+    }
+    else
+    {
+        @foreach (var m in _thread)
+        {
+            <div class="mb-3 p-2 @(m.FromClient ? "bg-light" : "border")">
+                <div class="small text-muted">
+                    @(m.FromClient ? "You" : "Wellness center") · @BusinessClock.ToLocal(m.SentAtUtc).ToString("MMM d, h:mm tt")
+                </div>
+                <div>@m.Body</div>
+            </div>
+        }
+    }
+
+    <EditForm Model="_form" OnValidSubmit="SendAsync">
+        <DataAnnotationsValidator />
+        <InputTextArea @bind-Value="_form.Body" class="form-control mb-2" rows="3" />
+        <ValidationMessage For="() => _form.Body" />
+        <button type="submit" class="btn btn-primary">Send</button>
+    </EditForm>
+}
+
+@code {
+    private Client? _client;
+    private List<ChatMessage> _thread = new();
+    private ReplyForm _form = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        _client = await Access.GetCurrentClientAsync(state.User);
+        if (_client is null)
+            return;
+
+        _thread = await Db.ChatMessages
+            .Where(m => m.ClientId == _client.ClientId)
+            .OrderBy(m => m.SentAtUtc)
+            .ToListAsync();
+    }
+
+    private async Task SendAsync()
+    {
+        if (_client is null)
+            return;
+
+        Db.ChatMessages.Add(new ChatMessage
+        {
+            ChatMessageId = Guid.NewGuid(),
+            BusinessId = _client.BusinessId,
+            ClientId = _client.ClientId,
+            FromClient = true,
+            SentByAccountId = Tenant.ActorAccountId,
+            Body = _form.Body.Trim(),
+            SentAtUtc = DateTime.UtcNow
+        });
+        await Db.SaveChangesAsync();
+
+        _form = new ReplyForm();
+        await LoadAsync();
+    }
+
+    private sealed class ReplyForm
+    {
+        [Required(ErrorMessage = "Write a message first.")]
+        [MaxLength(1000)]
+        public string Body { get; set; } = string.Empty;
+    }
+}
