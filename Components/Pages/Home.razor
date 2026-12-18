@@ -1,25 +1,71 @@
 ﻿@page "/"
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@inject UserManager<UserAccount> Users
+@inject AppDbContext Db
 
 <PageTitle>Wellness Center</PageTitle>
 
-<section class="landing-header">
-    <h1>Find a class or service</h1>
-    <p>Browse services from wellness centers near you.</p>
-</section>
+<AuthorizeView>
+    @* Any signed-in user (client, staff, owner...) *@
+    <Authorized>
+        <SecondTopNavBar />
+        <section class="landing-header">
+            <h1>Hello, @firstName</h1>
+        </section>
+    </Authorized>
 
-<section class="service-list">
-    @foreach (var s in services)
-    {
-        <ServiceCard ServiceId="s.Id"
-                     ServiceName="@s.Name"
-                     CompanyName="@s.Company"
-                     ProviderName="@s.Provider"
-                     Description="@s.Description" />
-    }
-</section>
+    @* Only users who are not signed in *@
+    <NotAuthorized>
+        <section class="landing-header">
+            <h1>Find a class or service</h1>
+            <p>Browse services from wellness centers near you.</p>
+        </section>
+
+        <section class="service-list">
+            @foreach (var s in services)
+            {
+                <ServiceCard ServiceId="s.Id"
+                             ServiceName="@s.Name"
+                             CompanyName="@s.Company"
+                             ProviderName="@s.Provider"
+                             Description="@s.Description" />
+            }
+        </section>
+    </NotAuthorized>
+</AuthorizeView>
 
 @code {
-    // Placeholder data for layout only. TODO: replace with a query against AppDbContext.Services.
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private UserAccount? account;
+    private string? firstName = "User";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        if (user.Identity?.IsAuthenticated != true) return;
+
+        account = await Users.GetUserAsync(user);   // the full UserAccount row
+        if (account is null) return;
+
+        // Clients store first and last names separately
+        var client = await Db.Clients.FirstOrDefaultAsync(c => c.AccountId == account.Id);
+        if (client is not null)
+        {
+            firstName = client.FirstName;
+            return;
+        }
+
+        // Staff accounts have a DisplayName instead
+        var staff = await Db.StaffMembers.FirstOrDefaultAsync(s => s.AccountId == account.Id);
+        if (staff is not null)
+            firstName = staff.DisplayName;
+    }
+
     private record ServiceListing(Guid Id, string Name, string Company, string Provider, string Description);
 
     private readonly List<ServiceListing> services = new()

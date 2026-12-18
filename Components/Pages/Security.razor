@@ -1,0 +1,206 @@
+@page "/security"
+@layout BusinessLayout
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = AppPolicies.ViewSecurity)]
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Security
+@using static Wellness_Center_Management_System_Class_Project.Models.Enums
+@inject AppDbContext Db
+@inject TenantContext Tenant
+@inject UserManager<UserAccount> Users
+@inject AuthenticationStateProvider AuthProvider
+
+<PageTitle>Security, privacy and compliance</PageTitle>
+
+<h3>Security, privacy and compliance</h3>
+
+@if (_message is not null)
+{
+    <div class="alert alert-success">@_message</div>
+}
+@if (_error is not null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+<div class="row mb-4">
+    <div class="col"><div class="card p-3"><strong>@_staff.Count</strong><div>Accounts</div></div></div>
+    <div class="col"><div class="card p-3"><strong>@_withMfa</strong><div>With two-factor sign-in</div></div></div>
+    <div class="col"><div class="card p-3"><strong>@_lockedNow</strong><div>Locked right now</div></div></div>
+    <div class="col"><div class="card p-3"><strong>@_failedToday</strong><div>Failed sign-ins (24 hours)</div></div></div>
+</div>
+
+<h5>Your account</h5>
+@if (_me is not null)
+{
+    <p>
+        @_me.FirstName @_me.LastName (@_me.Email)<br />
+        Role: @_me.Role<br />
+        Two-factor sign-in: @(_me.TwoFactorEnabled ? "On" : "Off")<br />
+        Last sign-in: @(_me.LastSignIn?.ToString("MMM d, yyyy h:mm tt") ?? "Never recorded")
+    </p>
+}
+
+<h5 class="mt-4">Staff accounts</h5>
+<table class="table table-sm">
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>Two-factor</th>
+            <th>Status</th>
+            <th>Last sign-in</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var u in _staff)
+        {
+            <tr>
+                <td>@u.FirstName @u.LastName</td>
+                <td>@u.Email</td>
+                <td>@u.Role</td>
+                <td>@(u.TwoFactorEnabled ? "On" : "Off")</td>
+                <td>@(IsLocked(u) ? "Locked" : u.Status.ToString())</td>
+                <td>@(u.LastSignIn?.ToString("MMM d, yyyy") ?? "Never")</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<AuthorizeView Policy="@AppPolicies.OwnerOnly">
+    <Authorized>
+        <h5 class="mt-4">Compliance settings (Owner only)</h5>
+        <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" id="hipaa" checked="@_hipaa"
+                   @onchange="e => _hipaa = (bool)(e.Value ?? false)" />
+            <label class="form-check-label" for="hipaa">HIPAA safeguards are in use at this business</label>
+        </div>
+        <button class="btn btn-outline-primary mb-4" @onclick="SaveHipaaAsync">Save compliance setting</button>
+    </Authorized>
+</AuthorizeView>
+
+<AuthorizeView Policy="@AppPolicies.OwnerOnly">
+    <Authorized>
+        <h5 class="mt-4">Audit log (latest 50)</h5>
+        <table class="table table-sm">
+            <thead>
+                <tr>
+                    <th>When (UTC)</th>
+                    <th>Who</th>
+                    <th>What</th>
+                    <th>Object</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var a in _audit)
+                {
+                    <tr>
+                        <td>@a.AtUtc.ToString("MMM d h:mm tt")</td>
+                        <td>@(a.ActorEmail ?? "System")</td>
+                        <td>@a.Action</td>
+                        <td>@a.ObjectType</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </Authorized>
+</AuthorizeView>
+
+@code {
+    private UserAccount? _me;
+    private List<UserAccount> _staff = new();
+    private List<AuditLogEntry> _audit = new();
+    private int _withMfa;
+    private int _lockedNow;
+    private int _failedToday;
+    private bool _hipaa;
+    private string? _message;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        _me = await Users.GetUserAsync(state.User);
+
+        var businessId = Tenant.BusinessId;
+        if (businessId is null)
+            return;
+
+        // Accounts belong to a business through BusinessID. Users are not filtered by the tenant query filter.
+        _staff = await Db.Users
+            .Where(u => u.BusinessID == businessId)
+            .OrderBy(u => u.LastName)
+            .ToListAsync();
+
+        _withMfa = _staff.Count(u => u.TwoFactorEnabled);
+        _lockedNow = _staff.Count(IsLocked);
+
+        var since = DateTime.UtcNow.AddHours(-24);
+        _failedToday = await Db.AuditLogEntries
+            .CountAsync(a => a.Action.StartsWith("SignInFailed") && a.AtUtc >= since);
+
+        _hipaa = (await Db.Businesses.FirstOrDefaultAsync())?.HIPPAStatus ?? false;
+
+        _audit = await Db.AuditLogEntries
+            .OrderByDescending(a => a.AtUtc)
+            .Take(50)
+            .ToListAsync();
+    }
+
+    private static bool IsLocked(UserAccount u) =>
+        u.LockoutEnd is not null && u.LockoutEnd > DateTimeOffset.UtcNow;
+
+    // Only the Owner can change this. The check is repeated here, not only in the markup.
+    private async Task SaveHipaaAsync()
+    {
+        _message = null;
+        _error = null;
+        try
+        {
+            var state = await AuthProvider.GetAuthenticationStateAsync();
+            if (!state.User.IsInRole(nameof(UserRole.Owner)))
+                throw new UnauthorizedAccessException("Only the Owner can change this setting.");
+
+            var business = await Db.Businesses.SingleAsync();
+            if (business.HIPPAStatus == _hipaa)
+            {
+                _message = "No change to save.";
+                return;
+            }
+
+            var before = business.HIPPAStatus;
+            business.HIPPAStatus = _hipaa;
+
+            Db.AuditLogEntries.Add(new AuditLogEntry
+            {
+                AuditLogEntryId = Guid.NewGuid(),
+                BusinessId = business.BusinessID,
+                ActorAccountId = Tenant.ActorAccountId,
+                ActorEmail = Tenant.ActorEmail,
+                Action = $"HipaaStatusChanged: {before} -> {_hipaa}",
+                ObjectType = nameof(Business),
+                ObjectId = business.BusinessID,
+                AtUtc = DateTime.UtcNow
+            });
+
+            await Db.SaveChangesAsync();
+            _message = "Compliance setting saved.";
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or InvalidOperationException)
+        {
+            _error = ex.Message;
+        }
+        await LoadAsync();
+    }
+}

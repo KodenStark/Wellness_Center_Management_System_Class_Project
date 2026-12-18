@@ -1,0 +1,228 @@
+@page "/scheduling"
+@layout BusinessLayout
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = AppPolicies.ViewScheduling)]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Security
+@using Wellness_Center_Management_System_Class_Project.Services
+@using static Wellness_Center_Management_System_Class_Project.Models.Enums
+@inject AppDbContext Db
+@inject TenantContext Tenant
+
+<PageTitle>Scheduling</PageTitle>
+
+<h3>Scheduling</h3>
+
+@if (_message is not null)
+{
+    <div class="alert alert-success">@_message</div>
+}
+@if (_error is not null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+<h5>Upcoming classes (next 14 days)</h5>
+@if (_sessions.Count == 0)
+{
+    <p>No classes scheduled.</p>
+}
+else
+{
+    <table class="table table-sm">
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Time</th>
+                <th>Class</th>
+                <th>Instructor</th>
+                <th>Location</th>
+                <th>Booked</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var c in _sessions)
+            {
+                <tr>
+                    <td>@BusinessClock.ToLocal(c.StartUtc).ToString("ddd, MMM d")</td>
+                    <td>@BusinessClock.ToLocal(c.StartUtc).ToString("h:mm tt")</td>
+                    <td>@c.Service?.Name</td>
+                    <td>@c.Instructor?.DisplayName</td>
+                    <td>@c.Location?.Name</td>
+                    <td>@(_bookedCounts.GetValueOrDefault(c.ClassSessionId))/@c.Capacity</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<AuthorizeView Policy="@AppPolicies.ManagerLevel">
+    <Authorized>
+        <h5 class="mt-4">Add a class</h5>
+
+        <EditForm Model="_form" OnValidSubmit="SaveClassAsync">
+            <DataAnnotationsValidator />
+
+            <div class="mb-2">
+                <label>Class</label>
+                <InputSelect @bind-Value="_form.ServiceId" class="form-select">
+                    <option value="">Choose a class</option>
+                    @foreach (var s in _services)
+                    {
+                        <option value="@s.ServiceId.ToString()">@s.Name (@s.DurationMinutes min)</option>
+                    }
+                </InputSelect>
+            </div>
+
+            <div class="mb-2">
+                <label>Instructor</label>
+                <InputSelect @bind-Value="_form.InstructorId" class="form-select">
+                    <option value="">Choose an instructor</option>
+                    @foreach (var p in _providers)
+                    {
+                        <option value="@p.StaffId.ToString()">@p.DisplayName</option>
+                    }
+                </InputSelect>
+            </div>
+
+            <div class="mb-2">
+                <label>Location</label>
+                <InputSelect @bind-Value="_form.LocationId" class="form-select">
+                    <option value="">Choose a location</option>
+                    @foreach (var l in _locations)
+                    {
+                        <option value="@l.LocationID.ToString()">@l.Name</option>
+                    }
+                </InputSelect>
+            </div>
+
+            <div class="mb-2">
+                <label>Date</label>
+                <InputDate @bind-Value="_form.Date" class="form-control" />
+            </div>
+
+            <div class="mb-2">
+                <label>Start time (24-hour, e.g. 18:00)</label>
+                <InputText @bind-Value="_form.Time" class="form-control" />
+            </div>
+
+            <div class="mb-2">
+                <label>Capacity</label>
+                <InputNumber @bind-Value="_form.Capacity" class="form-control" />
+            </div>
+
+            <ValidationSummary />
+            <button type="submit" class="btn btn-primary">Add class</button>
+        </EditForm>
+    </Authorized>
+</AuthorizeView>
+
+@code {
+    private List<ClassSession> _sessions = new();
+    private Dictionary<Guid, int> _bookedCounts = new();
+    private List<Service> _services = new();
+    private List<StaffMember> _providers = new();
+    private List<Location> _locations = new();
+    private ClassForm _form = new();
+    private string? _message;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var now = DateTime.UtcNow;
+        var until = now.AddDays(14);
+
+        _sessions = await Db.ClassSessions
+            .Include(c => c.Service)
+            .Include(c => c.Instructor)
+            .Include(c => c.Location)
+            .Where(c => c.StartUtc >= now && c.StartUtc < until)
+            .OrderBy(c => c.StartUtc)
+            .ToListAsync();
+
+        // Count bookings that still hold a place in the class.
+        var ids = _sessions.Select(c => c.ClassSessionId).ToList();
+        _bookedCounts = await Db.Bookings
+            .Where(b => b.ClassSessionId != null && ids.Contains(b.ClassSessionId.Value)
+                        && (b.Status == BookingStatus.Confirmed || b.Status == BookingStatus.CheckedIn))
+            .GroupBy(b => b.ClassSessionId!.Value)
+            .Select(g => new { Id = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Id, x => x.Count);
+
+        _services = await Db.Services.Where(s => s.IsActive).OrderBy(s => s.Name).ToListAsync();
+        _providers = await Db.StaffMembers.Where(s => s.InactiveSince == null).OrderBy(s => s.DisplayName).ToListAsync();
+        _locations = await Db.Locations.Where(l => l.IsActive).OrderBy(l => l.Name).ToListAsync();
+    }
+
+    private async Task SaveClassAsync()
+    {
+        _message = null;
+        _error = null;
+        try
+        {
+            if (!TimeOnly.TryParse(_form.Time, out var time))
+                throw new ArgumentException("Enter the start time as HH:mm, for example 18:00.");
+
+            if (_form.Capacity < 1 || _form.Capacity > 500)
+                throw new ArgumentException("Capacity must be between 1 and 500.");
+
+            var serviceId = Guid.Parse(_form.ServiceId);
+            var instructorId = Guid.Parse(_form.InstructorId);
+            var service = await Db.Services.SingleAsync(s => s.ServiceId == serviceId);
+
+            var start = BusinessClock.ToUtc(_form.Date.Date.Add(time.ToTimeSpan()));
+            var end = start.AddMinutes(service.DurationMinutes);
+
+            // The instructor can't teach two classes, or be booked with a client, at the same time.
+            var teachingClash = await Db.ClassSessions.AnyAsync(c =>
+                c.InstructorStaffId == instructorId && c.StartUtc < end && c.EndUtc > start);
+            var bookingClash = await Db.Bookings.AnyAsync(b =>
+                b.ProviderStaffId == instructorId && b.StartUtc < end && b.EndUtc > start
+                && (b.Status == BookingStatus.Confirmed || b.Status == BookingStatus.CheckedIn));
+
+            if (teachingClash || bookingClash)
+                throw new ArgumentException("That instructor already has something booked at this time.");
+
+            Db.ClassSessions.Add(new ClassSession
+            {
+                ClassSessionId = Guid.NewGuid(),
+                BusinessId = Tenant.BusinessId ?? Guid.Empty,
+                LocationId = Guid.Parse(_form.LocationId),
+                ServiceId = serviceId,
+                InstructorStaffId = instructorId,
+                StartUtc = start,
+                EndUtc = end,
+                Capacity = _form.Capacity,
+                IsVirtual = false
+            });
+            await Db.SaveChangesAsync();
+
+            _message = "Class added.";
+            _form = new ClassForm { Date = _form.Date };
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or FormatException)
+        {
+            _error = ex.Message;
+        }
+        await LoadAsync();
+    }
+
+    private sealed class ClassForm
+    {
+        [Required(ErrorMessage = "Choose a class.")] public string ServiceId { get; set; } = string.Empty;
+        [Required(ErrorMessage = "Choose an instructor.")] public string InstructorId { get; set; } = string.Empty;
+        [Required(ErrorMessage = "Choose a location.")] public string LocationId { get; set; } = string.Empty;
+        public DateTime Date { get; set; } = BusinessClock.TodayLocal();
+        [Required(ErrorMessage = "Enter a start time.")] public string Time { get; set; } = "18:00";
+        [Range(1, 500, ErrorMessage = "Capacity must be between 1 and 500.")] public int Capacity { get; set; } = 15;
+    }
+}

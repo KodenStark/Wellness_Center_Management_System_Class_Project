@@ -20,11 +20,25 @@
     <div><label>Address <input name="address" required maxlength="300" /></label></div>
     <div><label>Hours <input name="hours" required maxlength="500" /></label></div>
 
-    <h5>Owner account</h5>
+    <h5>Your account</h5>
     <div><label>First name <input name="firstName" required maxlength="100" /></label></div>
     <div><label>Last name <input name="lastName" required maxlength="100" /></label></div>
     <div><label>Email <input type="email" name="email" required maxlength="256" /></label></div>
     <div><label>Password <input type="password" name="password" required /></label></div>
+    <div>
+        <label>
+            Your position
+            <select name="role" required>
+                <option value="">Choose your position</option>
+                <option value="Owner">Owner</option>
+                <option value="Manager">Manager</option>
+                <option value="RegionalManager">Regional manager</option>
+                <option value="SupportStaff">Front desk / support staff</option>
+                <option value="ServiceProvider">Service provider</option>
+                <option value="IndependentContractor">Independent contractor</option>
+            </select>
+        </label>
+    </div>
 
     <button type="submit">Register</button>
 </form>

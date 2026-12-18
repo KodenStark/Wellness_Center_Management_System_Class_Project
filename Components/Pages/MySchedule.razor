@@ -1,0 +1,268 @@
+@page "/my-schedule"
+@layout BusinessLayout
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = AppPolicies.ViewMySchedule)]
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Services
+@using static Wellness_Center_Management_System_Class_Project.Models.Enums
+@inject AppDbContext Db
+@inject TenantContext Tenant
+@inject AuthenticationStateProvider AuthProvider
+@inject IServiceScopeFactory ScopeFactory
+
+<PageTitle>My schedule</PageTitle>
+
+<h3>My schedule</h3>
+
+@if (_loading)
+{
+    <p>Loading...</p>
+}
+else if (_me is null)
+{
+    <div class="alert alert-warning">Your account doesn't have a staff record yet, so there's no schedule to show. Ask your manager to set one up.</div>
+}
+else
+{
+    <p class="text-muted">@_me.DisplayName</p>
+
+    <div class="row mb-4">
+        <div class="col"><div class="card p-3"><strong>@WeekAppointments.Count()</strong><div>Appointments this week</div></div></div>
+        <div class="col"><div class="card p-3"><strong>@_classes.Count</strong><div>Classes this week</div></div></div>
+        <div class="col"><div class="card p-3"><strong>@_classes.Sum(c => Roster(c).Count())</strong><div>Class sign-ups</div></div></div>
+        <div class="col"><div class="card p-3"><strong>@(NextUp?.ToString("ddd h:mm tt") ?? "Nothing")</strong><div>Next up</div></div></div>
+    </div>
+
+    @* ---------- Week calendar ---------- *@
+    <div class="d-flex align-items-center gap-2 mb-3">
+        <button class="btn btn-sm btn-outline-secondary" @onclick="() => ChangeWeekAsync(-7)">&larr; Previous week</button>
+        <button class="btn btn-sm btn-outline-secondary" @onclick="() => ChangeWeekAsync(0)">This week</button>
+        <button class="btn btn-sm btn-outline-secondary" @onclick="() => ChangeWeekAsync(7)">Next week &rarr;</button>
+        <strong class="ms-2">@_weekStart.ToString("MMM d") &ndash; @_weekStart.AddDays(6).ToString("MMM d, yyyy")</strong>
+    </div>
+
+    <div class="row row-cols-1 row-cols-md-7 g-2 mb-5">
+        @for (var d = 0; d < 7; d++)
+        {
+            var day = _weekStart.AddDays(d);
+            var isToday = day == BusinessClock.TodayLocal();
+            var items = ItemsOn(day).ToList();
+            <div class="col">
+                <div class="card h-100 @(isToday ? "border-primary" : "")">
+                    <div class="card-header py-1 small @(isToday ? "bg-primary text-white" : "")">
+                        <strong>@day.ToString("ddd")</strong> @day.ToString("MMM d")
+                    </div>
+                    <div class="card-body p-2">
+                        @if (items.Count == 0)
+                        {
+                            <div class="small text-muted">Free</div>
+                        }
+                        @foreach (var item in items)
+                        {
+                            <div class="border rounded p-1 mb-2 small @(item.IsClass ? "border-info" : "")">
+                                <div><strong>@item.Start.ToString("h:mm tt")</strong>&ndash;@item.End.ToString("h:mm tt")</div>
+                                <div>@item.Title</div>
+                                <div class="text-muted">@item.Detail</div>
+                                @if (item.Status is BookingStatus status && status != BookingStatus.Confirmed)
+                                {
+                                    <span class="badge @StatusBadge(status)">@StatusText(status)</span>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    @* ---------- Class rosters ---------- *@
+    <h5>Class rosters this week</h5>
+    @if (_classes.Count == 0)
+    {
+        <p>You aren't teaching any classes this week.</p>
+    }
+    else
+    {
+        @foreach (var c in _classes)
+        {
+            var roster = Roster(c).ToList();
+            <div class="card mb-3">
+                <div class="card-header d-flex justify-content-between">
+                    <span>
+                        <strong>@c.Service?.Name</strong>
+                        &middot; @BusinessClock.ToLocal(c.StartUtc).ToString("ddd, MMM d h:mm tt")
+                        &middot; @c.Location?.Name
+                    </span>
+                    <span>@roster.Count / @c.Capacity booked</span>
+                </div>
+                @if (roster.Count == 0)
+                {
+                    <div class="card-body small text-muted">No one has signed up yet.</div>
+                }
+                else
+                {
+                    <table class="table table-sm mb-0">
+                        <thead>
+                            <tr>
+                                <th>Client</th>
+                                <th>Phone</th>
+                                <th>Booked</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var b in roster.OrderBy(b => b.Client?.LastName))
+                            {
+                                <tr>
+                                    <td>@b.Client?.FirstName @b.Client?.LastName</td>
+                                    <td>@b.Client?.Phone</td>
+                                    <td>@(b.Channel == BookingChannel.Online ? "Online" : "In person")</td>
+                                    <td><span class="badge @StatusBadge(b.Status)">@StatusText(b.Status)</span></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        }
+    }
+}
+
+@code {
+    private bool _loading = true;
+    private StaffMember? _me;
+    private DateTime _weekStart = StartOfWeek(BusinessClock.TodayLocal());
+
+    private List<Booking> _bookings = new();       // my one-to-one appointments this week
+    private List<ClassSession> _classes = new();    // classes I teach this week
+    private List<Booking> _classBookings = new();   // sign-ups for those classes
+
+    protected override async Task OnInitializedAsync()
+    {
+        await EnsureTenantAsync();
+
+        // The signed-in account's staff record. The tenant filter keeps this inside their business.
+        if (Tenant.ActorAccountId is Guid accountId)
+            _me = await Db.StaffMembers.FirstOrDefaultAsync(s => s.AccountId == accountId);
+
+        if (_me is not null)
+            await LoadWeekAsync();
+
+        _loading = false;
+    }
+
+    private async Task ChangeWeekAsync(int days)
+    {
+        _weekStart = days == 0 ? StartOfWeek(BusinessClock.TodayLocal()) : _weekStart.AddDays(days);
+        await LoadWeekAsync();
+    }
+
+    private async Task LoadWeekAsync()
+    {
+        if (_me is null) return;
+
+        var fromUtc = BusinessClock.ToUtc(_weekStart);
+        var toUtc = BusinessClock.ToUtc(_weekStart.AddDays(7));
+        var myId = _me.StaffId;
+
+        // Only this provider's own work. Cancelled appointments are left off the calendar.
+        _bookings = await Db.Bookings
+            .Include(b => b.Client)
+            .Include(b => b.Service)
+            .Include(b => b.Location)
+            .Where(b => b.ProviderStaffId == myId && b.ClassSessionId == null
+                        && b.Status != BookingStatus.Cancelled
+                        && b.StartUtc >= fromUtc && b.StartUtc < toUtc)
+            .ToListAsync();
+
+        _classes = await Db.ClassSessions
+            .Include(c => c.Service)
+            .Include(c => c.Location)
+            .Where(c => c.InstructorStaffId == myId && c.StartUtc >= fromUtc && c.StartUtc < toUtc)
+            .OrderBy(c => c.StartUtc)
+            .ToListAsync();
+
+        var classIds = _classes.Select(c => c.ClassSessionId).ToList();
+        _classBookings = await Db.Bookings
+            .Include(b => b.Client)
+            .Where(b => b.ClassSessionId != null && classIds.Contains(b.ClassSessionId.Value))
+            .ToListAsync();
+    }
+
+    // ---------- Calendar ----------
+
+    private IEnumerable<Booking> WeekAppointments => _bookings;
+
+    private record CalendarItem(DateTime Start, DateTime End, string Title, string Detail, bool IsClass, BookingStatus? Status);
+
+    private IEnumerable<CalendarItem> ItemsOn(DateTime day)
+    {
+        var appointments = _bookings
+            .Select(b => new CalendarItem(
+                BusinessClock.ToLocal(b.StartUtc), BusinessClock.ToLocal(b.EndUtc),
+                b.Service?.Name ?? "Appointment",
+                $"{b.Client?.FirstName} {b.Client?.LastName} · {b.Location?.Name}",
+                false, b.Status));
+
+        var classes = _classes
+            .Select(c => new CalendarItem(
+                BusinessClock.ToLocal(c.StartUtc), BusinessClock.ToLocal(c.EndUtc),
+                $"Class: {c.Service?.Name}",
+                $"{Roster(c).Count()}/{c.Capacity} booked · {c.Location?.Name}",
+                true, null));
+
+        return appointments.Concat(classes)
+            .Where(i => i.Start.Date == day)
+            .OrderBy(i => i.Start);
+    }
+
+    private DateTime? NextUp
+    {
+        get
+        {
+            var now = BusinessClock.ToLocal(DateTime.UtcNow);
+            return _bookings.Where(b => b.Status == BookingStatus.Confirmed).Select(b => BusinessClock.ToLocal(b.StartUtc))
+                .Concat(_classes.Select(c => BusinessClock.ToLocal(c.StartUtc)))
+                .Where(t => t > now)
+                .OrderBy(t => t)
+                .Cast<DateTime?>()
+                .FirstOrDefault();
+        }
+    }
+
+    // A roster is everyone signed up for the class who hasn't cancelled.
+    private IEnumerable<Booking> Roster(ClassSession c) =>
+        _classBookings.Where(b => b.ClassSessionId == c.ClassSessionId && b.Status != BookingStatus.Cancelled);
+
+    // Weeks start on Monday.
+    private static DateTime StartOfWeek(DateTime day) => day.Date.AddDays(-(((int)day.DayOfWeek + 6) % 7));
+
+    private static string StatusText(BookingStatus s) => s switch
+    {
+        BookingStatus.CheckedIn => "Checked in",
+        BookingStatus.NoShow => "No-show",
+        _ => s.ToString()
+    };
+
+    private static string StatusBadge(BookingStatus s) => s switch
+    {
+        BookingStatus.Completed => "bg-success",
+        BookingStatus.CheckedIn => "bg-primary",
+        BookingStatus.Confirmed => "bg-info text-dark",
+        BookingStatus.Cancelled => "bg-secondary",
+        BookingStatus.NoShow => "bg-danger",
+        _ => "bg-light text-dark"
+    };
+
+    // While the page is first rendered on the server, MainLayout may still be loading the tenant, so load it here if it's missing.
+    private async Task EnsureTenantAsync()
+    {
+        if (Tenant.BusinessId is not null)
+            return;
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        await TenantLoader.LoadAsync(ScopeFactory, state.User, Tenant);
+    }
+}

@@ -1,0 +1,305 @@
+@page "/client-records"
+@layout BusinessLayout
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = AppPolicies.ViewClientRecords)]
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Services
+@using static Wellness_Center_Management_System_Class_Project.Models.Enums
+@inject AppDbContext Db
+@inject TenantContext Tenant
+@inject AuthenticationStateProvider AuthProvider
+@inject IServiceScopeFactory ScopeFactory
+
+<PageTitle>Client records</PageTitle>
+
+<h3>Client records</h3>
+@if (_businessName is not null)
+{
+    <p class="text-muted">@_businessName</p>
+}
+
+@if (_loading)
+{
+    <p>Loading...</p>
+}
+else if (Tenant.BusinessId is null)
+{
+    <div class="alert alert-warning">Your account isn't linked to a business, so there are no client records to show.</div>
+}
+else
+{
+    <div class="row mb-4">
+        <div class="col"><div class="card p-3"><strong>@_clients.Count</strong><div>Clients</div></div></div>
+        <div class="col"><div class="card p-3"><strong>@_clients.Count(c => c.NextBooking is not null)</strong><div>With an upcoming booking</div></div></div>
+        <div class="col"><div class="card p-3"><strong>@_clients.Count(c => c.LastVisit < BusinessClock.TodayLocal().AddDays(-60))</strong><div>No visit in 60+ days</div></div></div>
+        <div class="col"><div class="card p-3"><strong>@_clients.Count(c => c.Client.MarketingOptIn)</strong><div>Accept marketing</div></div></div>
+    </div>
+
+    <div class="row g-2 mb-3">
+        <div class="col-md-5">
+            <input class="form-control" placeholder="Search by name, email or phone..."
+                   @bind="_search" @bind:event="oninput" />
+        </div>
+        <div class="col-md-4">
+            <select class="form-select" @bind="_serviceFilter">
+                <option value="">All services</option>
+                @foreach (var s in _services)
+                {
+                    <option value="@s.ServiceId">@s.Name</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3 d-flex align-items-center">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="noUpcoming" @bind="_noUpcomingOnly" />
+                <label class="form-check-label" for="noUpcoming">No upcoming booking</label>
+            </div>
+        </div>
+    </div>
+
+    @if (!FilteredClients.Any())
+    {
+        <p>No clients match.</p>
+    }
+    else
+    {
+        <table class="table table-sm align-middle">
+            <thead>
+                <tr>
+                    <th>Client</th>
+                    <th>Contact</th>
+                    <th>Contact preferences</th>
+                    <th>Services used</th>
+                    <th class="text-end">Visits</th>
+                    <th>Last visit</th>
+                    <th>Next booking</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var c in FilteredClients)
+                {
+                    var open = _expanded.Contains(c.Client.ClientId);
+                    <tr class="@(open ? "table-active" : "")">
+                        <td>
+                            <strong>@c.Client.FirstName @c.Client.LastName</strong>
+                            @if (!c.Client.IsActive)
+                            {
+                                <span class="badge bg-secondary ms-1">Inactive</span>
+                            }
+                            <div class="small text-muted">Born @c.Client.DateOfBirth.ToString("MMM d, yyyy") (age @Age(c.Client.DateOfBirth))</div>
+                        </td>
+                        <td>
+                            @if (!string.IsNullOrWhiteSpace(c.Client.Email))
+                            {
+                                <div><a href="mailto:@c.Client.Email">@c.Client.Email</a></div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(c.Client.Phone))
+                            {
+                                <div><a href="tel:@c.Client.Phone">@c.Client.Phone</a></div>
+                            }
+                        </td>
+                        <td>
+                            @* Check these before reaching out: opted-out clients shouldn't get marketing *@
+                            @if (c.Client.EmailOptOutAtUtc is not null)
+                            {
+                                <span class="badge bg-danger me-1" title="Opted out @c.Client.EmailOptOutAtUtc.Value.ToString("MMM d, yyyy")">No email</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-success me-1">Email OK</span>
+                            }
+                            @if (c.Client.SmsConsentAtUtc is not null)
+                            {
+                                <span class="badge bg-success me-1">Texts OK</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary me-1">No texts</span>
+                            }
+                            @if (c.Client.MarketingOptIn)
+                            {
+                                <span class="badge bg-info text-dark">Marketing</span>
+                            }
+                        </td>
+                        <td>@string.Join(", ", c.ServicesUsed)</td>
+                        <td class="text-end">@c.Visits</td>
+                        <td>@c.LastVisit.ToString("MMM d, yyyy")</td>
+                        <td>@(c.NextBooking?.ToString("MMM d, h:mm tt") ?? "None")</td>
+                        <td>
+                            <button class="btn btn-sm btn-outline-primary text-nowrap" @onclick="() => Toggle(c.Client.ClientId)">
+                                @(open ? "Hide history" : "History")
+                            </button>
+                        </td>
+                    </tr>
+
+                    @if (open)
+                    {
+                        <tr>
+                            <td colspan="8" class="bg-light">
+                                <h6 class="mt-2">Booking history for @c.Client.FirstName</h6>
+                                <table class="table table-sm mb-2">
+                                    <thead>
+                                        <tr>
+                                            <th>Date</th>
+                                            <th>Service</th>
+                                            <th>Provider</th>
+                                            <th>Location</th>
+                                            <th>Booked</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var b in c.History)
+                                        {
+                                            <tr>
+                                                <td>@BusinessClock.ToLocal(b.StartUtc).ToString("MMM d, yyyy h:mm tt")</td>
+                                                <td>@b.Service?.Name</td>
+                                                <td>@b.Provider?.DisplayName</td>
+                                                <td>@b.Location?.Name</td>
+                                                <td>@(b.Channel == BookingChannel.Online ? "Online" : "In person")</td>
+                                                <td><span class="badge @StatusBadge(b.Status)">@StatusText(b.Status)</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    private bool _loading = true;
+    private string? _businessName;
+    private List<Service> _services = new();
+    private List<ClientSummary> _clients = new();
+    private HashSet<Guid> _expanded = new();
+
+    // Filters
+    private string _search = "";
+    private string _serviceFilter = "";
+    private bool _noUpcomingOnly;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await EnsureTenantAsync();
+
+        // Tenant is filled from the signed-in account, so everything below is for that user's business.
+        if (Tenant.BusinessId is not Guid businessId)
+        {
+            _loading = false;
+            return;
+        }
+
+        _businessName = (await Db.Businesses.FirstOrDefaultAsync(b => b.BusinessID == businessId))?.DisplayName;
+
+        _services = await Db.Services
+            .Where(s => s.BusinessId == businessId)
+            .OrderBy(s => s.Name)
+            .ToListAsync();
+
+        // Every booking for one of this business's services. The query filter already limits this to the
+        // business; the explicit BusinessId checks are a second guard.
+        var bookings = await Db.Bookings
+            .Include(b => b.Client)
+            .Include(b => b.Service)
+            .Include(b => b.Provider)
+            .Include(b => b.Location)
+            .Where(b => b.BusinessId == businessId && b.Service!.BusinessId == businessId)
+            .ToListAsync();
+
+        // A client "has used" a service once a booking for it is completed or checked in.
+        var nowUtc = DateTime.UtcNow;
+        _clients = bookings
+            .Where(b => b.Client is not null && IsVisit(b))
+            .GroupBy(b => b.ClientId)
+            .Select(g =>
+            {
+                var all = bookings.Where(b => b.ClientId == g.Key).OrderByDescending(b => b.StartUtc).ToList();
+                var next = all
+                    .Where(b => b.Status == BookingStatus.Confirmed && b.StartUtc > nowUtc)
+                    .MinBy(b => b.StartUtc);
+
+                return new ClientSummary(
+                    g.First().Client!,
+                    g.Select(b => b.ServiceId).ToHashSet(),
+                    g.Select(b => b.Service?.Name ?? "Unknown").Distinct().OrderBy(n => n).ToList(),
+                    g.Count(),
+                    BusinessClock.ToLocal(g.Max(b => b.StartUtc)),
+                    next is null ? null : BusinessClock.ToLocal(next.StartUtc),
+                    all);
+            })
+            .OrderBy(c => c.Client.LastName)
+            .ThenBy(c => c.Client.FirstName)
+            .ToList();
+
+        _loading = false;
+    }
+
+    private static bool IsVisit(Booking b) => b.Status is BookingStatus.Completed or BookingStatus.CheckedIn;
+
+    private void Toggle(Guid clientId)
+    {
+        if (!_expanded.Remove(clientId))
+            _expanded.Add(clientId);
+    }
+
+    private IEnumerable<ClientSummary> FilteredClients => _clients.Where(c =>
+        (_serviceFilter == "" || c.ServiceIds.Contains(Guid.Parse(_serviceFilter))) &&
+        (!_noUpcomingOnly || c.NextBooking is null) &&
+        (_search == "" ||
+            $"{c.Client.FirstName} {c.Client.LastName}".Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+            (c.Client.Email?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (c.Client.Phone?.Contains(_search) ?? false)));
+
+    private static int Age(DateOnly dob)
+    {
+        var today = DateOnly.FromDateTime(BusinessClock.TodayLocal());
+        var age = today.Year - dob.Year;
+        if (dob > today.AddYears(-age)) age--;
+        return age;
+    }
+
+    private static string StatusText(BookingStatus s) => s switch
+    {
+        BookingStatus.CheckedIn => "Checked in",
+        BookingStatus.NoShow => "No-show",
+        _ => s.ToString()
+    };
+
+    private static string StatusBadge(BookingStatus s) => s switch
+    {
+        BookingStatus.Completed => "bg-success",
+        BookingStatus.CheckedIn => "bg-primary",
+        BookingStatus.Confirmed => "bg-info text-dark",
+        BookingStatus.Cancelled => "bg-secondary",
+        BookingStatus.NoShow => "bg-danger",
+        _ => "bg-light text-dark"
+    };
+
+    private record ClientSummary(
+        Client Client,
+        HashSet<Guid> ServiceIds,
+        List<string> ServicesUsed,
+        int Visits,
+        DateTime LastVisit,
+        DateTime? NextBooking,
+        List<Booking> History);
+
+    // While the page is first rendered on the server, MainLayout may still be loading the tenant, so load it here if it's missing.
+    // Once the page is interactive, TenantCircuitHandler has already filled it and this does nothing.
+    private async Task EnsureTenantAsync()
+    {
+        if (Tenant.BusinessId is not null)
+            return;
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        await TenantLoader.LoadAsync(ScopeFactory, state.User, Tenant);
+    }
+}

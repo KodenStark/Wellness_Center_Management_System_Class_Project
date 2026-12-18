@@ -1,0 +1,120 @@
+@page "/cancellations"
+@layout BusinessLayout
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = AppPolicies.ViewCancellations)]
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Security
+@using Wellness_Center_Management_System_Class_Project.Services
+@using static Wellness_Center_Management_System_Class_Project.Models.Enums
+@inject AppDbContext Db
+
+<PageTitle>Cancellations and no-shows</PageTitle>
+
+<h3>Cancellations and no-shows</h3>
+
+<h5>Cancellation policy</h5>
+<table class="table table-sm">
+    <thead>
+        <tr>
+            <th>Service</th>
+            <th>Cancel by (hours before)</th>
+            <th>Late cancel or no-show fee</th>
+            <th>Deposit required</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var s in _services)
+        {
+            <tr>
+                <td>@s.Name</td>
+                <td>@s.CancellationWindowHours</td>
+                <td>@BusinessClock.Money(s.NoShowFeeCents)</td>
+                <td>@(s.NoShowFeeCents is null ? "No" : "Yes")</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<h5 class="mt-4">Last 30 days</h5>
+@if (_history.Count == 0)
+{
+    <p>No cancellations or no-shows in the last 30 days.</p>
+}
+else
+{
+    <table class="table table-sm">
+        <thead>
+            <tr>
+                <th>Appointment</th>
+                <th>Client</th>
+                <th>Service</th>
+                <th>Outcome</th>
+                <th>Fee</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var b in _history)
+            {
+                var late = _lateCancelIds.Contains(b.BookingId);
+                <tr>
+                    <td>@BusinessClock.ToLocal(b.StartUtc).ToString("MMM d, yyyy h:mm tt")</td>
+                    <td>@b.Client?.FirstName @b.Client?.LastName</td>
+                    <td>@b.Service?.Name</td>
+                    <td>
+                        @if (b.Status == BookingStatus.NoShow)
+                        {
+                            <span>No-show</span>
+                        }
+                        else if (late)
+                        {
+                            <span>Cancelled late</span>
+                        }
+                        else
+                        {
+                            <span>Cancelled</span>
+                        }
+                    </td>
+                    <td>
+                        @if (b.Status == BookingStatus.NoShow || late)
+                        {
+                            @BusinessClock.Money(b.Service?.NoShowFeeCents)
+                        }
+                        else
+                        {
+                            <span>None</span>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<Service> _services = new();
+    private List<Booking> _history = new();
+    private HashSet<Guid?> _lateCancelIds = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _services = await Db.Services.OrderBy(s => s.Name).ToListAsync();
+
+        var since = DateTime.UtcNow.AddDays(-30);
+        _history = await Db.Bookings
+            .Include(b => b.Client)
+            .Include(b => b.Service)
+            .Where(b => (b.Status == BookingStatus.Cancelled || b.Status == BookingStatus.NoShow) && b.StartUtc >= since)
+            .OrderByDescending(b => b.StartUtc)
+            .ToListAsync();
+
+        // The cancellation service writes "BookingCancelledLate" to the audit log for late cancels.
+        var lateIds = await Db.AuditLogEntries
+            .Where(a => a.Action == "BookingCancelledLate" && a.AtUtc >= since)
+            .Select(a => a.ObjectId)
+            .ToListAsync();
+        _lateCancelIds = lateIds.ToHashSet();
+    }
+}

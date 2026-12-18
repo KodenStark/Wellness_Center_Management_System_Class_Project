@@ -1,30 +1,20 @@
-using System.Globalization;
-
-namespace Wellness_Center_Management_System_Class_Project.Services
+﻿namespace Wellness_Center_Management_System_Class_Project.Services
 {
+    // Converts between the business's local time and UTC. Times are stored in UTC.
     public static class BusinessClock
     {
-        private static readonly TimeZoneInfo Central =
-            TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
+        public static readonly TimeZoneInfo Zone = TimeZoneInfo.FindSystemTimeZoneById("America/Chicago");
 
-        public static DateTime TodayLocal() =>
-            TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, Central).Date;
+        // Local wall-clock time (as the user typed it) to UTC.
+        public static DateTime ToUtc(DateTime local) =>
+            TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), Zone);
 
-        public static DateTime ToUtc(DateTime local)
-        {
-            var unspecified = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
-            return TimeZoneInfo.ConvertTimeToUtc(unspecified, Central);
-        }
+        // UTC (as stored) to local wall-clock time for display.
+        public static DateTime ToLocal(DateTime utc) =>
+            TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Zone);
 
-        public static DateTime ToLocal(DateTime utc)
-        {
-            var utcValue = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
-            return TimeZoneInfo.ConvertTimeFromUtc(utcValue, Central);
-        }
+        public static DateTime TodayLocal() => ToLocal(DateTime.UtcNow).Date;
 
-        public static string Money(long cents) =>
-            (cents / 100m).ToString("C", CultureInfo.GetCultureInfo("en-US"));
-
-        public static string Money(long? cents) => Money(cents ?? 0);
+        public static string Money(long? cents) => cents is null ? "None" : $"${cents.Value / 100m:0.00}";
     }
 }

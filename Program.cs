@@ -40,6 +40,7 @@ builder.Services.AddIdentity<UserAccount, IdentityRole<Guid>>(options =>
 .AddEntityFrameworkStores<AppDbContext>()
 .AddDefaultTokenProviders();
 
+builder.Services.ConfigureApplicationCookie(options => options.LoginPath = "/login");
 builder.Services.AddWmsPolicies();
 builder.Services.AddCascadingAuthenticationState();
 
@@ -203,7 +204,10 @@ app.MapPost("/account/register", async (HttpContext http, BusinessRegistrationSe
 
     try
     {
-        var owner = await registration.RegisterAsync(new RegistrationRequest(
+        if (!Enum.TryParse(Field("role"), out Enums.UserRole role))
+            throw new RegistrationException("Choose your position from the list.");
+
+        var account = await registration.RegisterAsync(new RegistrationRequest(
             LegalName: Field("legalName"),
             DisplayName: Field("displayName"),
             TimeZone: Field("timeZone"),
@@ -213,12 +217,16 @@ app.MapPost("/account/register", async (HttpContext http, BusinessRegistrationSe
             FirstName: Field("firstName"),
             LastName: Field("lastName"),
             Email: Field("email"),
-            Password: form["password"].ToString()));
+            Password: form["password"].ToString(),
+            Role: role));
 
-        await signIn.SignInAsync(owner, isPersistent: false);
+        await signIn.SignInAsync(account, isPersistent: false);
 
-        // Owners are privileged, so MFA setup comes next (SEC-03).
-        return Results.Redirect("/mfa/setup");
+        var privileged = account.Role is Enums.UserRole.Owner
+            or Enums.UserRole.Manager
+            or Enums.UserRole.RegionalManager;
+
+        return Results.Redirect(privileged ? "/mfa/setup" : "/");
     }
     catch (RegistrationException ex)
     {

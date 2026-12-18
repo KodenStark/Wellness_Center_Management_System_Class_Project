@@ -1,0 +1,302 @@
+@page "/bookings"
+@layout BusinessLayout
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = AppPolicies.ViewBookings)]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Security
+@using Wellness_Center_Management_System_Class_Project.Services
+@using static Wellness_Center_Management_System_Class_Project.Models.Enums
+@inject AppDbContext Db
+@inject TenantContext Tenant
+@inject BookingService BookingSvc
+@inject BookingCancellationService CancelSvc
+@inject CheckInService CheckInSvc
+@inject NotificationService NotifySvc
+
+<PageTitle>Bookings</PageTitle>
+
+<h3>Bookings</h3>
+
+@if (_message is not null)
+{
+    <div class="alert alert-success">@_message</div>
+}
+@if (_error is not null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+<div class="mb-3">
+    <label>
+        Day
+        <input type="date" value="@_day.ToString("yyyy-MM-dd")" @onchange="OnDayChanged" />
+    </label>
+</div>
+
+@if (_rows.Count == 0)
+{
+    <p>No bookings on this day.</p>
+}
+else
+{
+    <table class="table table-sm">
+        <thead>
+            <tr>
+                <th>Time</th>
+                <th>Client</th>
+                <th>Service</th>
+                <th>Provider</th>
+                <th>Location</th>
+                <th>Status</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var b in _rows)
+            {
+                <tr>
+                    <td>@BusinessClock.ToLocal(b.StartUtc).ToString("h:mm tt")</td>
+                    <td>@b.Client?.FirstName @b.Client?.LastName</td>
+                    <td>@b.Service?.Name</td>
+                    <td>@b.Provider?.DisplayName</td>
+                    <td>@b.Location?.Name</td>
+                    <td>@b.Status</td>
+                    <td>
+                        @if (b.Status == BookingStatus.Confirmed)
+                        {
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => CheckInAsync(b.BookingId)">Check in</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => CancelAsync(b.BookingId)">Cancel</button>
+                            @if (DateTime.UtcNow >= b.EndUtc)
+                            {
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => NoShowAsync(b.BookingId)">No-show</button>
+                            }
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<h4 class="mt-4">New booking</h4>
+
+<EditForm Model="_form" OnValidSubmit="CreateAsync">
+    <DataAnnotationsValidator />
+
+    <div class="mb-2">
+        <label>Client</label>
+        <InputSelect @bind-Value="_form.ClientId" class="form-select">
+            <option value="">Choose a client</option>
+            @foreach (var c in _clients)
+            {
+                <option value="@c.ClientId.ToString()">@c.FirstName @c.LastName</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="mb-2">
+        <label>Service</label>
+        <InputSelect @bind-Value="_form.ServiceId" class="form-select">
+            <option value="">Choose a service</option>
+            @foreach (var s in _services)
+            {
+                <option value="@s.ServiceId.ToString()">@s.Name (@s.DurationMinutes min)</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="mb-2">
+        <label>Provider</label>
+        <InputSelect @bind-Value="_form.ProviderId" class="form-select">
+            <option value="">Choose a provider</option>
+            @foreach (var p in _providers)
+            {
+                <option value="@p.StaffId.ToString()">@p.DisplayName</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="mb-2">
+        <label>Location</label>
+        <InputSelect @bind-Value="_form.LocationId" class="form-select">
+            <option value="">Choose a location</option>
+            @foreach (var l in _locations)
+            {
+                <option value="@l.LocationID.ToString()">@l.Name</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="mb-2">
+        <label>Room or equipment (optional)</label>
+        <InputSelect @bind-Value="_form.ResourceId" class="form-select">
+            <option value="">None</option>
+            @foreach (var r in _resources)
+            {
+                <option value="@r.ResourceId.ToString()">@r.Name</option>
+            }
+        </InputSelect>
+    </div>
+
+    <div class="mb-2">
+        <label>Date</label>
+        <InputDate @bind-Value="_form.Date" class="form-control" />
+    </div>
+
+    <div class="mb-2">
+        <label>Start time (24-hour, e.g. 14:30)</label>
+        <InputText @bind-Value="_form.Time" class="form-control" />
+    </div>
+
+    <ValidationSummary />
+    <button type="submit" class="btn btn-primary">Save booking</button>
+</EditForm>
+
+@code {
+    private DateTime _day = BusinessClock.TodayLocal();
+    private List<Booking> _rows = new();
+    private List<Client> _clients = new();
+    private List<Service> _services = new();
+    private List<StaffMember> _providers = new();
+    private List<Location> _locations = new();
+    private List<Resource> _resources = new();
+    private BookingForm _form = new();
+    private string? _message;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var startUtc = BusinessClock.ToUtc(_day);
+        var endUtc = BusinessClock.ToUtc(_day.AddDays(1));
+
+        _rows = await Db.Bookings
+            .Include(b => b.Client)
+            .Include(b => b.Service)
+            .Include(b => b.Provider)
+            .Include(b => b.Location)
+            .Where(b => b.StartUtc >= startUtc && b.StartUtc < endUtc)
+            .OrderBy(b => b.StartUtc)
+            .ToListAsync();
+
+        _clients = await Db.Clients.Where(c => c.IsActive).OrderBy(c => c.LastName).ToListAsync();
+        _services = await Db.Services.Where(s => s.IsActive).OrderBy(s => s.Name).ToListAsync();
+        _providers = await Db.StaffMembers.Where(s => s.InactiveSince == null).OrderBy(s => s.DisplayName).ToListAsync();
+        _locations = await Db.Locations.Where(l => l.IsActive).OrderBy(l => l.Name).ToListAsync();
+        _resources = await Db.Resources.Where(r => r.IsActive).OrderBy(r => r.Name).ToListAsync();
+    }
+
+    private async Task OnDayChanged(ChangeEventArgs e)
+    {
+        if (DateTime.TryParse(e.Value?.ToString(), out var picked))
+        {
+            _day = picked.Date;
+            await LoadAsync();
+        }
+    }
+
+    private Task CheckInAsync(Guid bookingId) => RunAsync(async () =>
+    {
+        // CHK-01: front desk check-in only on the day of the appointment. The service enforces this.
+        await CheckInSvc.CheckInAsync(bookingId, CheckInSource.FrontDesk, Tenant.ActorAccountId ?? Guid.Empty, DateTime.UtcNow);
+        _message = "Checked in.";
+    });
+
+    private Task CancelAsync(Guid bookingId) => RunAsync(async () =>
+    {
+        var result = await CancelSvc.CancelAsync(bookingId, DateTime.UtcNow);
+        _message = result.IsLate
+            ? $"Cancelled late. A {BusinessClock.Money(result.FeeCents)} fee applies."
+            : "Cancelled. No fee applies.";
+    });
+
+    private Task NoShowAsync(Guid bookingId) => RunAsync(async () =>
+    {
+        await CancelSvc.MarkNoShowAsync(bookingId, DateTime.UtcNow);
+        _message = "Recorded as a no-show.";
+    });
+
+    private async Task CreateAsync()
+    {
+        await RunAsync(async () =>
+        {
+            if (!TimeOnly.TryParse(_form.Time, out var time))
+                throw new ArgumentException("Enter the start time as HH:mm, for example 14:30.");
+
+            var serviceId = Guid.Parse(_form.ServiceId);
+            var providerId = Guid.Parse(_form.ProviderId);
+
+            var service = await Db.Services
+                .Include(s => s.EligibleProviders)
+                .SingleAsync(s => s.ServiceId == serviceId);
+
+            if (!service.EligibleProviders.Any(p => p.StaffId == providerId))
+                throw new ArgumentException("That provider doesn't offer this service.");
+
+            var start = BusinessClock.ToUtc(_form.Date.Date.Add(time.ToTimeSpan()));
+
+            var booking = new Booking
+            {
+                BookingId = Guid.NewGuid(),
+                BusinessId = Tenant.BusinessId ?? Guid.Empty,
+                LocationId = Guid.Parse(_form.LocationId),
+                ClientId = Guid.Parse(_form.ClientId),
+                ServiceId = serviceId,
+                ProviderStaffId = providerId,
+                StartUtc = start,
+                EndUtc = start.AddMinutes(service.DurationMinutes),
+                Status = BookingStatus.Confirmed,
+                Channel = BookingChannel.InPerson,
+                CreatedByAccountId = Tenant.ActorAccountId ?? Guid.Empty,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+
+            var resourceIds = string.IsNullOrEmpty(_form.ResourceId)
+                ? Array.Empty<Guid>()
+                : new[] { Guid.Parse(_form.ResourceId) };
+
+            await BookingSvc.CreateBookingAsync(booking, resourceIds);
+            await NotifySvc.SendConfirmationAsync(booking);
+
+            _day = _form.Date.Date;
+            _form = new BookingForm();
+            _message = "Booking saved and confirmation sent.";
+        });
+    }
+
+    // Runs one action, shows any business-rule message, and refreshes the list.
+    private async Task RunAsync(Func<Task> action)
+    {
+        _message = null;
+        _error = null;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException or ArgumentException
+                                       or BookingConflictException or FormatException)
+        {
+            _error = ex.Message;
+        }
+        await LoadAsync();
+    }
+
+    private sealed class BookingForm
+    {
+        [Required(ErrorMessage = "Choose a client.")] public string ClientId { get; set; } = string.Empty;
+        [Required(ErrorMessage = "Choose a service.")] public string ServiceId { get; set; } = string.Empty;
+        [Required(ErrorMessage = "Choose a provider.")] public string ProviderId { get; set; } = string.Empty;
+        [Required(ErrorMessage = "Choose a location.")] public string LocationId { get; set; } = string.Empty;
+        public string ResourceId { get; set; } = string.Empty;
+        public DateTime Date { get; set; } = BusinessClock.TodayLocal();
+        [Required(ErrorMessage = "Enter a start time.")] public string Time { get; set; } = "09:00";
+    }
+}

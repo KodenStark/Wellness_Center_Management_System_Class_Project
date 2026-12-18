@@ -1,0 +1,127 @@
+@page "/client-engagement"
+@layout BusinessLayout
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = AppPolicies.ViewClientEngagement)]
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Security
+@using Wellness_Center_Management_System_Class_Project.Services
+@inject AppDbContext Db
+@inject NotificationService NotifySvc
+
+<PageTitle>Client engagement</PageTitle>
+
+<h3>Client engagement</h3>
+
+@if (_message is not null)
+{
+    <div class="alert alert-success">@_message</div>
+}
+
+<div class="row mb-4">
+    <div class="col"><div class="card p-3"><strong>@_totalClients</strong><div>Active clients</div></div></div>
+    <div class="col"><div class="card p-3"><strong>@_marketingOptIn</strong><div>Marketing opt-in</div></div></div>
+    <div class="col"><div class="card p-3"><strong>@_smsConsent</strong><div>Text consent</div></div></div>
+    <div class="col"><div class="card p-3"><strong>@_emailOptOut</strong><div>Opted out of email</div></div></div>
+</div>
+
+<h5>Reminders</h5>
+<p>Reminders go out for appointments that start within the business's reminder window. Each booking gets one reminder.</p>
+<button class="btn btn-outline-primary mb-4" @onclick="SendRemindersAsync">Send due reminders now</button>
+
+<h5>Message log</h5>
+<div class="mb-2">
+    <label>
+        Status
+        <select @onchange="OnFilterChanged" class="form-select d-inline-block w-auto">
+            <option value="">All</option>
+            <option value="Queued">Queued</option>
+            <option value="Sent">Sent</option>
+            <option value="Failed">Failed</option>
+        </select>
+    </label>
+</div>
+
+@if (_messages.Count == 0)
+{
+    <p>No messages yet.</p>
+}
+else
+{
+    <table class="table table-sm">
+        <thead>
+            <tr>
+                <th>Created (UTC)</th>
+                <th>Client</th>
+                <th>Channel</th>
+                <th>Kind</th>
+                <th>Status</th>
+                <th>Retries</th>
+                <th>Message</th>
+                <th>Last error</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var m in _messages)
+            {
+                <tr>
+                    <td>@m.CreatedAtUtc.ToString("MMM d h:mm tt")</td>
+                    <td>@(_names.GetValueOrDefault(m.ClientId) ?? "Unknown")</td>
+                    <td>@m.Channel</td>
+                    <td>@m.Kind</td>
+                    <td>@m.Status</td>
+                    <td>@m.RetryCount</td>
+                    <td>@m.Body</td>
+                    <td>@m.LastError</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<Message> _messages = new();
+    private Dictionary<Guid, string> _names = new();
+    private int _totalClients;
+    private int _marketingOptIn;
+    private int _smsConsent;
+    private int _emailOptOut;
+    private string _filter = string.Empty;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var clients = await Db.Clients.Where(c => c.IsActive).ToListAsync();
+        _totalClients = clients.Count;
+        _marketingOptIn = clients.Count(c => c.MarketingOptIn);
+        _smsConsent = clients.Count(c => c.SmsConsentAtUtc != null);
+        _emailOptOut = clients.Count(c => c.EmailOptOutAtUtc != null);
+        _names = clients.ToDictionary(c => c.ClientId, c => $"{c.FirstName} {c.LastName}");
+
+        var query = Db.Messages.AsQueryable();
+        if (Enum.TryParse<MessageStatus>(_filter, out var status))
+            query = query.Where(m => m.Status == status);
+
+        _messages = await query.OrderByDescending(m => m.CreatedAtUtc).Take(100).ToListAsync();
+    }
+
+    private async Task OnFilterChanged(ChangeEventArgs e)
+    {
+        _filter = e.Value?.ToString() ?? string.Empty;
+        await LoadAsync();
+    }
+
+    private async Task SendRemindersAsync()
+    {
+        var sent = await NotifySvc.SendDueRemindersAsync(DateTime.UtcNow);
+        _message = sent == 1 ? "Sent 1 reminder." : $"Sent {sent} reminders.";
+        await LoadAsync();
+    }
+}
