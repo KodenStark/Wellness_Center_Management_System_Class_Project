@@ -1,4 +1,8 @@
 ﻿@page "/ClientRegistration"
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@inject AppDbContext Db
 
 <PageTitle>Create your account</PageTitle>
 
@@ -8,13 +12,36 @@
 </section>
 
 <div class="register-wrapper">
-    @* TODO: wire up submission (create the client's UserAccount with Role = Client, then the Client row linked by AccountId and BusinessId; set SmsConsentAtUtc to the current UTC time if they agreed to texts). *@
-    <form class="register-form" method="post">
+    @if (!string.IsNullOrEmpty(Error))
+    {
+        <div class="login-alert" role="alert">@Error</div>
+    }
 
-        @* ---------- Personal details (Models/Client.cs) ---------- *@
+    <form class="register-form" method="post" action="/account/client-register">
+
         <section class="register-card">
             <div class="card-title">
                 <span class="step-number">1</span>
+                <div>
+                    <h2>Your wellness center</h2>
+                    <p>Choose the center you'll be booking with.</p>
+                </div>
+            </div>
+            <div class="form-field">
+                <label for="businessId">Wellness center</label>
+                <select id="businessId" name="BusinessId" required>
+                    <option value="">Choose a center</option>
+                    @foreach (var b in _businesses)
+                    {
+                        <option value="@b.BusinessID">@b.DisplayName</option>
+                    }
+                </select>
+            </div>
+        </section>
+
+        <section class="register-card">
+            <div class="card-title">
+                <span class="step-number">2</span>
                 <div>
                     <h2>Your details</h2>
                     <p>Tell us who you are so your provider can get you booked.</p>
@@ -37,17 +64,11 @@
                 <input id="dateOfBirth" name="DateOfBirth" type="date" max="@today" autocomplete="bday" required />
                 <span class="hint">Some services have age requirements.</span>
             </div>
-
-            <div class="info-note">
-                <strong>Under 18?</strong>
-                A parent or guardian will need to link their account to yours before you can book.
-            </div>
         </section>
 
-        @* ---------- Contact + preferences (Models/Client.cs) ---------- *@
         <section class="register-card">
             <div class="card-title">
-                <span class="step-number">2</span>
+                <span class="step-number">3</span>
                 <div>
                     <h2>Contact preferences</h2>
                     <p>How we'll reach you about your bookings.</p>
@@ -70,9 +91,7 @@
                     <input type="checkbox" name="SmsConsent" value="true" />
                     <span class="option-text">
                         <span class="option-title">Text me appointment reminders</span>
-                        <span class="option-desc">
-                            Get booking confirmations and reminders by SMS. Message and data rates may apply. Reply STOP at any time to opt out.
-                        </span>
+                        <span class="option-desc">Message and data rates may apply. Reply STOP at any time to opt out. A phone number is required.</span>
                     </span>
                 </label>
 
@@ -80,18 +99,15 @@
                     <input type="checkbox" name="MarketingOptIn" value="true" />
                     <span class="option-text">
                         <span class="option-title">Send me news and special offers</span>
-                        <span class="option-desc">
-                            Occasional emails about new classes, events and promotions. You can unsubscribe at any time.
-                        </span>
+                        <span class="option-desc">Occasional emails about new classes, events and promotions. You can unsubscribe at any time.</span>
                     </span>
                 </label>
             </div>
         </section>
 
-        @* ---------- Sign-in (Models/UserAccount.cs) ---------- *@
         <section class="register-card">
             <div class="card-title">
-                <span class="step-number">3</span>
+                <span class="step-number">4</span>
                 <div>
                     <h2>Create a password</h2>
                     <p>You'll sign in with your email and this password.</p>
@@ -111,10 +127,9 @@
             <span class="hint block">At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol.</span>
         </section>
 
-        @* ---------- Agreement + submit ---------- *@
         <section class="register-card">
             <div class="check-field">
-                <input id="agreeTerms" name="AgreeTerms" type="checkbox" required />
+                <input id="agreeTerms" name="AgreeTerms" type="checkbox" value="true" required />
                 <label for="agreeTerms">I agree to the WMS Terms of Service and Privacy Policy</label>
             </div>
 
@@ -128,16 +143,18 @@
 </div>
 
 @code {
-    // Placeholder data for layout only. TODO: replace with a query against AppDbContext.Businesses (SubscriptionActive only).
-    private record BusinessOption(Guid Id, string DisplayName);
+    [SupplyParameterFromQuery] public string? Error { get; set; }
 
-    private readonly List<BusinessOption> businesses = new()
-    {
-        new(Guid.NewGuid(), "Sunrise Wellness"),
-        new(Guid.NewGuid(), "Healing Hands Spa"),
-        new(Guid.NewGuid(), "Peak Fitness")
-    };
+    private List<Business> _businesses = new();
 
     // Format required by <input type="date" max="...">; stops future birth dates.
     private readonly string today = DateTime.Today.ToString("yyyy-MM-dd");
+
+    protected override async Task OnInitializedAsync()
+    {
+        _businesses = await Db.Businesses.IgnoreQueryFilters()
+            .Where(b => b.SubscriptionActive)
+            .OrderBy(b => b.DisplayName)
+            .ToListAsync();
+    }
 }

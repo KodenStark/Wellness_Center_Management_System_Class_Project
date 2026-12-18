@@ -1,3 +1,10 @@
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Services
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject TenantContext Tenant
+
 <nav class="top-navbar">
     <a class="brand" href="/">Wellness Center</a>
 
@@ -14,9 +21,10 @@
 
         <select name="location" aria-label="Location">
             <option value="">All locations</option>
-            @* TODO: populate from Locations table *@
-            <option value="downtown">Downtown</option>
-            <option value="westside">Westside</option>
+            @foreach (var loc in _locations)
+            {
+                <option value="@loc.LocationID">@loc.Name</option>
+            }
         </select>
 
         <button type="submit">Search</button>
@@ -27,3 +35,27 @@
         <a href="/BusinessLandingPage">For Business</a>
     </div>
 </nav>
+
+@code {
+    private List<Location> _locations = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The nav bar loads alongside the page, so it uses its own context instead of the circuit's shared one.
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        // Only businesses with an active subscription show their locations.
+        var activeBusinessIds = db.Businesses.IgnoreQueryFilters()
+            .Where(b => b.SubscriptionActive)
+            .Select(b => b.BusinessID);
+
+        var query = db.Locations.IgnoreQueryFilters()
+            .Where(l => activeBusinessIds.Contains(l.BusinessID));
+
+        // A signed-in account sees only its own business's locations.
+        if (Tenant.BusinessId is Guid businessId)
+            query = query.Where(l => l.BusinessID == businessId);
+
+        _locations = await query.OrderBy(l => l.Name).ToListAsync();
+    }
+}

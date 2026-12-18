@@ -18,12 +18,14 @@ builder.Services.AddScoped<TenantContext>();
 builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, TenantCircuitHandler>();
 builder.Services.AddScoped<BookingService>();
 builder.Services.AddScoped<BookingCancellationService>();
-builder.Services.AddSingleton<IMessageSender, ConsoleMessageSender>();
+builder.Services.AddSingleton<IMessageSender, ProviderMessageSender>();
 builder.Services.AddScoped<CheckInService>();
 builder.Services.AddScoped<NotificationService>();
 builder.Services.AddScoped<IClaimsTransformation, RoleClaimsTransformation>();
 builder.Services.AddScoped<BusinessRegistrationService>();
 builder.Services.AddScoped<BusinessSettingsService>();
+builder.Services.AddScoped<ClientRegistrationService>();
+builder.Services.AddScoped<ClientAccess>();
 
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
     options.UseSqlServer(
@@ -47,7 +49,9 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
     await DevSeeder.SeedAsync(scope.ServiceProvider);
+    await DevClientSeeder.SeedAsync(scope.ServiceProvider);
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
@@ -126,6 +130,41 @@ app.MapPost("/account/login-2fa", async (HttpContext http, SignInManager<UserAcc
     return Results.Redirect("/");
 });
 
+app.MapPost("/account/client-register", async (HttpContext http, ClientRegistrationService registration, SignInManager<UserAccount> signIn) =>
+{
+    var form = await http.Request.ReadFormAsync();
+    string Field(string name) => form[name].ToString().Trim();
+
+    try
+    {
+        if (!Guid.TryParse(Field("BusinessId"), out var businessId))
+            throw new RegistrationException("Choose a wellness center from the list.");
+
+        if (!DateOnly.TryParse(Field("DateOfBirth"), out var dob))
+            throw new RegistrationException("Enter your date of birth.");
+
+        var account = await registration.RegisterAsync(new ClientSignUpRequest(
+            BusinessId: businessId,
+            FirstName: Field("FirstName"),
+            LastName: Field("LastName"),
+            DateOfBirth: dob,
+            Email: Field("Email"),
+            Phone: Field("Phone"),
+            SmsConsent: Field("SmsConsent") == "true",
+            MarketingOptIn: Field("MarketingOptIn") == "true",
+            Password: form["Password"].ToString(),
+            ConfirmPassword: form["ConfirmPassword"].ToString(),
+            AgreeTerms: Field("AgreeTerms") == "true"));
+
+        await signIn.SignInAsync(account, isPersistent: false);
+        return Results.Redirect("/");
+    }
+    catch (RegistrationException ex)
+    {
+        return Results.Redirect($"/ClientRegistration?error={Uri.EscapeDataString(ex.Message)}");
+    }
+});
+
 static async Task LogFailedSignIn(AppDbContext db, string email, UserAccount? user, string reason)
 {
     db.AuditLogEntries.Add(new AuditLogEntry
@@ -200,5 +239,43 @@ app.MapPost("/account/logout", async (SignInManager<UserAccount> signIn) =>
     await signIn.SignOutAsync();
     return Results.Redirect("/login");
 });
+
+app.MapPost("/sms/inbound", async (HttpContext http, AppDbContext db, TenantContext tenant) =>
+{
+    var form = await http.Request.ReadFormAsync();
+    var from = PhoneDigits(form["From"].ToString());
+    var body = form["Body"].ToString().Trim().ToUpperInvariant();
+
+    // COM-05: a STOP reply removes text consent right away.
+    if (body is "STOP" or "STOPALL" or "UNSUBSCRIBE" or "CANCEL" or "END" or "QUIT")
+    {
+        var candidates = await db.Clients.IgnoreQueryFilters()
+            .Where(c => c.SmsConsentAtUtc != null && c.Phone != null)
+            .ToListAsync();
+
+        foreach (var client in candidates.Where(c => PhoneDigits(c.Phone!) == from))
+        {
+            // Saving a client requires the tenant to match that client's business.
+            tenant.BusinessId = client.BusinessId;
+            client.SmsConsentAtUtc = null;
+            db.AuditLogEntries.Add(new AuditLogEntry
+            {
+                AuditLogEntryId = Guid.NewGuid(),
+                BusinessId = client.BusinessId,
+                ActorEmail = client.Email,
+                Action = "SmsOptOut: STOP reply",
+                ObjectType = "Client",
+                ObjectId = client.ClientId,
+                AtUtc = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+    }
+
+    // An empty TwiML response tells Twilio not to send an automatic reply.
+    return Results.Content("<Response></Response>", "text/xml");
+});
+
+static string PhoneDigits(string phone) => new string(phone.Where(char.IsDigit).TakeLast(10).ToArray());
 
 app.Run();

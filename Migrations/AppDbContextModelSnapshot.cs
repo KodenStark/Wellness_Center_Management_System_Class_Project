@@ -335,6 +335,42 @@ namespace Wellness_Center_Management_System_Class_Project.Migrations
                     b.ToTable("Businesses");
                 });
 
+            modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.ChatMessage", b =>
+                {
+                    b.Property<Guid>("ChatMessageId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ClientId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("FromClient")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ReadByBusinessAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("SentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("SentByAccountId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ChatMessageId");
+
+                    b.HasIndex("ClientId");
+
+                    b.ToTable("ChatMessages");
+                });
+
             modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.CheckIn", b =>
                 {
                     b.Property<Guid>("CheckInId")
@@ -654,6 +690,10 @@ namespace Wellness_Center_Management_System_Class_Project.Migrations
                     b.Property<int>("CancellationWindowHours")
                         .HasColumnType("int");
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<int>("DurationMinutes")
                         .HasColumnType("int");
 
@@ -955,6 +995,17 @@ namespace Wellness_Center_Management_System_Class_Project.Migrations
                     b.Navigation("Provider");
 
                     b.Navigation("Service");
+                });
+
+            modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.ChatMessage", b =>
+                {
+                    b.HasOne("Wellness_Center_Management_System_Class_Project.Models.Client", "Client")
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Client");
                 });
 
             modelBuilder.Entity("Wellness_Center_Management_System_Class_Project.Models.CheckIn", b =>
