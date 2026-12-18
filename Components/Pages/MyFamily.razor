@@ -1,0 +1,154 @@
+﻿@page "/my/family"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Services
+@inject AppDbContext Db
+@inject UserManager<UserAccount> Users
+@inject AuthenticationStateProvider AuthProvider
+@inject ClientAccess Access
+
+<PageTitle>My family</PageTitle>
+
+<h3>My family</h3>
+
+@if (_message is not null)
+{
+    <div class="alert alert-success">@_message</div>
+}
+@if (_error is not null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (_client is null)
+{
+    <p>We couldn't find your client profile. Please contact the front desk.</p>
+}
+else if (!_isAdult)
+{
+    <p>You need to be 18 or older to link a family member.</p>
+}
+else
+{
+    <p>Link a family member under 18 so you can manage their bookings. Enter the email and date of birth they used to sign up.</p>
+
+    <EditForm Model="_form" OnValidSubmit="LinkAsync">
+        <DataAnnotationsValidator />
+
+        <div class="mb-2">
+            <label>Their email</label>
+            <InputText @bind-Value="_form.Email" class="form-control" />
+        </div>
+
+        <div class="mb-2">
+            <label>Their date of birth</label>
+            <InputDate @bind-Value="_form.DateOfBirth" class="form-control" />
+        </div>
+
+        <ValidationSummary />
+        <button type="submit" class="btn btn-primary">Link account</button>
+    </EditForm>
+
+    <h5 class="mt-4">Linked family members</h5>
+    @if (_linked.Count == 0)
+    {
+        <p>No family members linked yet.</p>
+    }
+    else
+    {
+        <ul>
+            @foreach (var k in _linked)
+            {
+                <li>@k.FirstName @k.LastName</li>
+            }
+        </ul>
+    }
+}
+
+@code {
+    private Client? _client;
+    private bool _isAdult;
+    private List<Client> _linked = new();
+    private FamilyForm _form = new();
+    private string? _message;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        _client = await Access.GetCurrentClientAsync(state.User);
+        if (_client is null)
+            return;
+
+        _isAdult = _client.DateOfBirth.AddYears(18) <= DateOnly.FromDateTime(DateTime.Today);
+
+        if (_client.AccountId is null)
+            return;
+
+        var familyIds = await Db.Users
+            .Where(u => u.GuardianAccountID == _client.AccountId)
+            .Select(u => u.Id)
+            .ToListAsync();
+
+        _linked = await Db.Clients
+            .Where(c => c.AccountId != null && familyIds.Contains(c.AccountId.Value))
+            .ToListAsync();
+    }
+
+    private async Task LinkAsync()
+    {
+        _message = null;
+        _error = null;
+
+        try
+        {
+            if (_client?.AccountId is null || !_isAdult)
+                throw new InvalidOperationException("Only adults can link a family member.");
+
+            var dob = DateOnly.FromDateTime(_form.DateOfBirth);
+            var kid = await Db.Clients.FirstOrDefaultAsync(c => c.Email == _form.Email.Trim() && c.DateOfBirth == dob);
+
+            if (kid?.AccountId is null)
+                throw new InvalidOperationException("We couldn't find a matching account. Check the email and date of birth.");
+
+            if (kid.DateOfBirth.AddYears(18) <= DateOnly.FromDateTime(DateTime.Today))
+                throw new InvalidOperationException("That account belongs to an adult. Adults manage their own bookings.");
+
+            var account = await Users.FindByIdAsync(kid.AccountId.Value.ToString())
+                ?? throw new InvalidOperationException("That account couldn't be loaded.");
+
+            account.GuardianAccountID = _client.AccountId;
+            await Users.UpdateAsync(account);
+
+            _message = $"{kid.FirstName} is linked to your account.";
+            _form = new FamilyForm();
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+        }
+
+        await LoadAsync();
+    }
+
+    private sealed class FamilyForm
+    {
+        [Required(ErrorMessage = "Enter their email.")]
+        [EmailAddress]
+        public string Email { get; set; } = string.Empty;
+
+        public DateTime DateOfBirth { get; set; } = new DateTime(2012, 1, 1);
+    }
+}

@@ -1,0 +1,127 @@
+﻿@page "/my/profile"
+@rendermode InteractiveServer
+@attribute [Authorize]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Services
+@inject AppDbContext Db
+@inject AuthenticationStateProvider AuthProvider
+@inject ClientAccess Access
+
+<PageTitle>My profile</PageTitle>
+
+<h3>My profile</h3>
+
+@if (_message is not null)
+{
+    <div class="alert alert-success">@_message</div>
+}
+@if (_error is not null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (_client is null)
+{
+    <p>We couldn't find your client profile. Please contact the front desk.</p>
+}
+else
+{
+    <p>
+        <strong>@_client.FirstName @_client.LastName</strong><br />
+        Email: @_client.Email
+    </p>
+
+    <EditForm Model="_form" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+
+        <div class="mb-2">
+            <label>Phone</label>
+            <InputText @bind-Value="_form.Phone" class="form-control" />
+        </div>
+
+        <div class="form-check mb-2">
+            <InputCheckbox @bind-Value="_form.SmsConsent" class="form-check-input" id="smsConsent" />
+            <label class="form-check-label" for="smsConsent">Text me appointment reminders (reply STOP to opt out)</label>
+        </div>
+
+        <div class="form-check mb-2">
+            <InputCheckbox @bind-Value="_form.EmailOptOut" class="form-check-input" id="emailOptOut" />
+            <label class="form-check-label" for="emailOptOut">Turn off email updates</label>
+        </div>
+
+        <div class="form-check mb-3">
+            <InputCheckbox @bind-Value="_form.MarketingOptIn" class="form-check-input" id="marketing" />
+            <label class="form-check-label" for="marketing">Send me news and special offers</label>
+        </div>
+
+        <ValidationSummary />
+        <button type="submit" class="btn btn-primary">Save changes</button>
+    </EditForm>
+}
+
+@code {
+    private Client? _client;
+    private ProfileForm _form = new();
+    private string? _message;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthProvider.GetAuthenticationStateAsync();
+        _client = await Access.GetCurrentClientAsync(state.User);
+        if (_client is null)
+            return;
+
+        _form = new ProfileForm
+        {
+            Phone = _client.Phone ?? string.Empty,
+            SmsConsent = _client.SmsConsentAtUtc is not null,
+            EmailOptOut = _client.EmailOptOutAtUtc is not null,
+            MarketingOptIn = _client.MarketingOptIn
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        _message = null;
+        _error = null;
+
+        if (_client is null)
+            return;
+
+        var phone = _form.Phone.Trim();
+        if (_form.SmsConsent && phone.Length == 0)
+        {
+            _error = "Add a phone number to receive texts.";
+            return;
+        }
+
+        var client = await Db.Clients.SingleAsync(c => c.ClientId == _client.ClientId);
+        client.Phone = phone.Length == 0 ? null : phone;
+        client.SmsConsentAtUtc = _form.SmsConsent
+            ? (client.SmsConsentAtUtc ?? DateTime.UtcNow)
+            : (DateTime?)null;
+        client.EmailOptOutAtUtc = _form.EmailOptOut
+            ? (client.EmailOptOutAtUtc ?? DateTime.UtcNow)
+            : (DateTime?)null;
+        client.MarketingOptIn = _form.MarketingOptIn;
+
+        await Db.SaveChangesAsync();
+
+        _client = client;
+        _message = "Your preferences are saved.";
+    }
+
+    private sealed class ProfileForm
+    {
+        [MaxLength(20)] public string Phone { get; set; } = string.Empty;
+        public bool SmsConsent { get; set; }
+        public bool EmailOptOut { get; set; }
+        public bool MarketingOptIn { get; set; }
+    }
+}

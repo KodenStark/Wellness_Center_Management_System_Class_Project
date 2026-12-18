@@ -1,0 +1,152 @@
+﻿@page "/inbox"
+@page "/inbox/{ClientId:guid}"
+@rendermode InteractiveServer
+@attribute [Authorize(Policy = AppPolicies.FrontDeskLevel)]
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@using Wellness_Center_Management_System_Class_Project.Data
+@using Wellness_Center_Management_System_Class_Project.Models
+@using Wellness_Center_Management_System_Class_Project.Security
+@using Wellness_Center_Management_System_Class_Project.Services
+@inject AppDbContext Db
+@inject TenantContext Tenant
+
+<PageTitle>Inbox</PageTitle>
+
+<h3>Inbox</h3>
+
+<div class="row">
+    <div class="col-4">
+        @if (_threads.Count == 0)
+        {
+            <p>No client messages yet.</p>
+        }
+        else
+        {
+            <ul class="list-unstyled">
+                @foreach (var t in _threads)
+                {
+                    <li class="mb-2">
+                        <a href="/inbox/@t.ClientId">@t.Name</a>
+                        @if (t.Unread > 0)
+                        {
+                            <span class="badge bg-danger">@t.Unread</span>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+
+    <div class="col-8">
+        @if (ClientId == Guid.Empty)
+        {
+            <p>Choose a client to read their messages.</p>
+        }
+        else
+        {
+            <h5>@_selectedName</h5>
+
+            @foreach (var m in _thread)
+            {
+                <div class="mb-3 p-2 @(m.FromClient ? "border" : "bg-light")">
+                    <div class="small text-muted">
+                        @(m.FromClient ? _selectedName : "Wellness center") · @BusinessClock.ToLocal(m.SentAtUtc).ToString("MMM d, h:mm tt")
+                    </div>
+                    <div>@m.Body</div>
+                </div>
+            }
+
+            <EditForm Model="_form" OnValidSubmit="ReplyAsync">
+                <DataAnnotationsValidator />
+                <InputTextArea @bind-Value="_form.Body" class="form-control mb-2" rows="3" />
+                <ValidationMessage For="() => _form.Body" />
+                <button type="submit" class="btn btn-primary">Reply</button>
+            </EditForm>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public Guid ClientId { get; set; }
+
+    private List<ThreadRow> _threads = new();
+    private List<ChatMessage> _thread = new();
+    private string _selectedName = string.Empty;
+    private ReplyForm _form = new();
+
+    private record ThreadRow(Guid ClientId, string Name, int Unread);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _thread = new List<ChatMessage>();
+
+        if (ClientId != Guid.Empty)
+        {
+            var client = await Db.Clients.FirstOrDefaultAsync(c => c.ClientId == ClientId);
+            _selectedName = NameOf(client);
+
+            _thread = await Db.ChatMessages
+                .Where(m => m.ClientId == ClientId)
+                .OrderBy(m => m.SentAtUtc)
+                .ToListAsync();
+
+            // Opening a thread marks the client's messages as read.
+            var now = DateTime.UtcNow;
+            foreach (var m in _thread.Where(m => m.FromClient && m.ReadByBusinessAtUtc == null))
+                m.ReadByBusinessAtUtc = now;
+
+            if (Db.ChangeTracker.HasChanges())
+                await Db.SaveChangesAsync();
+        }
+
+        var recent = await Db.ChatMessages
+            .Include(m => m.Client)
+            .OrderByDescending(m => m.SentAtUtc)
+            .Take(500)
+            .ToListAsync();
+
+        _threads = recent
+            .GroupBy(m => m.ClientId)
+            .Select(g => new ThreadRow(
+                g.Key,
+                NameOf(g.First().Client),
+                g.Count(m => m.FromClient && m.ReadByBusinessAtUtc == null)))
+            .ToList();
+    }
+
+    private async Task ReplyAsync()
+    {
+        Db.ChatMessages.Add(new ChatMessage
+        {
+            ChatMessageId = Guid.NewGuid(),
+            BusinessId = Tenant.BusinessId ?? Guid.Empty,
+            ClientId = ClientId,
+            FromClient = false,
+            SentByAccountId = Tenant.ActorAccountId,
+            Body = _form.Body.Trim(),
+            SentAtUtc = DateTime.UtcNow,
+            ReadByBusinessAtUtc = DateTime.UtcNow
+        });
+        await Db.SaveChangesAsync();
+
+        _form = new ReplyForm();
+        await LoadAsync();
+    }
+
+    private static string NameOf(Client? client) =>
+        client is null ? "Client" : $"{client.FirstName} {client.LastName}";
+
+    private sealed class ReplyForm
+    {
+        [Required(ErrorMessage = "Write a reply first.")]
+        [MaxLength(1000)]
+        public string Body { get; set; } = string.Empty;
+    }
+}
